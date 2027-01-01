@@ -36,19 +36,60 @@
   </figure>
   <section id="results">
     <div>
-      <p class="tag">APPLE M1 MAX &nbsp; / &nbsp; METAL</p>
+      <p class="tag">BENCHMARKS</p>
       <h2>One million particles</h2>
       <p>Each particle interacts with 27 nodes on a 128³ grid. GPU times show the median of three 3,000-step runs. A separate test renders four substeps per frame at 1280 × 960 offscreen.</p>
+      <p>On NVIDIA adapters, <a href="../docs/design.md#packed-transfers">packed transfers</a> made water 11 times faster than the previous default and sand and snow about 8 times.</p>
       <a href="../docs/benchmarks.md">Benchmark details ↗</a>
     </div>
-    <table>
-      <thead><tr><th>Material</th><th>GPU / step</th><th>With rendering</th></tr></thead>
-      <tbody>
-        <tr><th>Water</th><td>2.302 ms</td><td>85.1 FPS</td></tr>
-        <tr><th>Sand</th><td>2.418 ms</td><td>83.4 FPS</td></tr>
-        <tr><th>Snow</th><td>2.363 ms</td><td>84.6 FPS</td></tr>
-      </tbody>
-    </table>
+    <div>
+      <table class="materials">
+        <caption>RTX 4080 SUPER · Vulkan</caption>
+        <thead><tr><th scope="col">Material</th><th scope="col">GPU / step</th><th scope="col">With rendering</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Water</th><td>0.222 ms</td><td>322 FPS</td></tr>
+          <tr><th scope="row">Sand</th><td>0.321 ms</td><td>301 FPS</td></tr>
+          <tr><th scope="row">Snow</th><td>0.299 ms</td><td>288 FPS</td></tr>
+        </tbody>
+      </table>
+      <table class="materials">
+        <caption>Apple M1 Max · Metal</caption>
+        <thead><tr><th scope="col">Material</th><th scope="col">GPU / step</th><th scope="col">With rendering</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Water</th><td>2.302 ms</td><td>85.1 FPS</td></tr>
+          <tr><th scope="row">Sand</th><td>2.418 ms</td><td>83.4 FPS</td></tr>
+          <tr><th scope="row">Snow</th><td>2.363 ms</td><td>84.6 FPS</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section id="comparison">
+    <div>
+      <p class="tag">RTX 4080 SUPER &nbsp; / &nbsp; WATER</p>
+      <h2>Next to Taichi and Warp</h2>
+      <p>The same solver, scene and starting particles on the same GPU. Times cover one step including submission, averaged over two passes. Lower is better. Taichi and Warp show their fastest variant, measured earlier the same day.</p>
+      <p>We wrote both ports. They do not use workgroup memory, which bcompute relies on, so tuned versions could close part of the gap.</p>
+      <a href="../docs/benchmarks.md#comparison-with-taichi-and-warp-on-an-rtx-4080-super">Method and all variants ↗</a>
+    </div>
+    <div>
+      <table class="bars">
+        <caption>Time per step, one million particles</caption>
+        <tbody>
+        <tr class="ours"><th scope="row">bcompute</th><td><span class="bar" style="--size:0.104"></span><b>0.254 ms</b></td></tr>
+        <tr><th scope="row">Taichi 1.7.4</th><td><span class="bar" style="--size:0.967"></span><b>2.36 ms</b></td></tr>
+        <tr><th scope="row">Warp 1.20.1</th><td><span class="bar" style="--size:1.000"></span><b>2.44 ms</b></td></tr>
+        </tbody>
+      </table>
+      <table>
+        <caption>Milliseconds per step by scene size</caption>
+        <thead><tr><th scope="col">Particles</th><th scope="col">bcompute</th><th scope="col">Taichi</th><th scope="col">Warp</th></tr></thead>
+        <tbody>
+        <tr><th scope="row">16,384</th><td>0.019</td><td>0.079</td><td>0.051</td></tr>
+        <tr><th scope="row">100,000</th><td>0.046</td><td>0.255</td><td>0.252</td></tr>
+        <tr><th scope="row">1,000,000</th><td>0.254</td><td>2.36</td><td>2.44</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
   <section id="start">
     <div>

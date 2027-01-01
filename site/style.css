@@ -29,9 +29,9 @@ h1 a {font-weight: inherit; color: var(--red)}
 figure {margin: 0 0 70px; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; background: #0c1623}
 .labels {padding: 20px 0 8px; font: 600 15px var(--mono)}
 .labels span {width: 33.333%; text-align: center}
-.labels span:first-child, tbody tr:first-child th {color: #50def5}
-.labels span:nth-child(2), tbody tr:nth-child(2) th {color: #ffc775}
-.labels span:last-child, tbody tr:last-child th {color: #daebff}
+.labels span:first-child, .materials tr:first-child th[scope=row] {color: #50def5}
+.labels span:nth-child(2), .materials tr:nth-child(2) th[scope=row] {color: #ffc775}
+.labels span:last-child, .materials tr:last-child th[scope=row] {color: #daebff}
 video {display: block; width: 100%; height: auto; cursor: pointer}
 figcaption {border-top: 1px solid var(--line); padding: 6px 20px; gap: 16px; font: 13px var(--mono)}
 [hidden] {display: none}
@@ -41,7 +41,14 @@ section[id] {display: grid; grid-template-columns: 1fr 1.1fr; gap: 8%; padding: 
 section[id], footer {border-top: 1px solid var(--line)}
 h2 {font-size: clamp(30px, 3vw, 40px)}
 p a {color: white; text-decoration: underline}
-table {border-collapse: collapse; font: 15px var(--mono); text-align: right}
+table {width: 100%; border-collapse: collapse; font: 15px var(--mono); text-align: right}
+table + table {margin-top: 40px}
+caption {text-align: left; color: var(--muted); font-size: 13px; padding-bottom: 6px}
+.bars th {width: 9em; font-weight: 550}
+.bars td {display: flex; align-items: center; gap: 12px}
+.bar {height: 20px; width: calc((100% - 7em) * var(--size)); min-width: 2px; border-radius: 0 4px 4px 0; background: #66758c}
+.ours th, .ours b {color: white}
+.ours .bar {background: var(--red)}
 th, td {padding: 14px 0; border-bottom: 1px solid var(--line)}
 thead th {color: var(--muted); font-size: 13px}
 th:first-child {text-align: left}
