@@ -65,8 +65,8 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
     let adapter = instance.request_adapter(power_preference: .HighPerformance)?
     defer adapter.close()
     let available = adapter.features()
-    if a.mode == "auto" { opt.accumulation = mpm.gpu.preferred(adapter) }
-    let features = mpm.gpu.required(opt.accumulation)
+    if a.mode == "auto" { opt.accumulation = mpm_gpu.preferred(adapter) }
+    let features = mpm_gpu.required(opt.accumulation)
     if !available.contains(features) {
         fail bgpu.Error { kind: .Unavailable, message: "${a.mode} unavailable, use --mode fixed" }
     }
@@ -99,7 +99,7 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
         tile.push("  rebin ${schedule.rebin} after $first")
     }
     std.sys.Stdio.write_out("${opt.accumulation} ($format)  ${a.particles} particles  ${a.side}^3 nodes  ${a.lanes} lanes$tile  $blocks SDF bricks\n")?
-    let solver = mpm.gpu.Solver.open(device, plan, scene, sdf)?
+    let solver = mpm_gpu.Solver.open(device, plan, scene, sdf)?
     defer solver.close()
     measure(device, mut solver, scene, a)?
     if a.phases { time_phases(device, mut solver, scene, a)? }

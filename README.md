@@ -144,6 +144,19 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA
 
 </details>
 
+## Use the packages
+
+Blood packages come straight from Git. All packages in this repository share one [SemVer](CHANGELOG.md) version.
+
+```sh
+blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/bcompute
+blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm
+blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/bcompute-gpu --name=bcompute_gpu --caps=.Env --allow-ffi
+blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm-gpu --name=mpm_gpu --caps=.Env --allow-ffi
+```
+
+Take only the ones you need. For the two GPU packages the first run prints the `Grant` lines for the GPU driver packages and changes nothing. Paste them into `grants: [...]` in your `package.blood` and run the command again.
+
 ## Workspace
 
 | Package | Responsibility |
@@ -168,3 +181,7 @@ The MPM grid is dense and the static obstacle field is sparse. Relative volume i
 ## GitHub Pages
 
 Open the [live page](https://esshka.github.io/bcompute/) or preview [site/index.html](site/index.html) locally. To publish, select **GitHub Actions** under **Settings → Pages** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Changes to `site/` or the workflow on `main` trigger subsequent deployments. Only the contents of `site/` are published.
+
+## License
+
+[MIT](LICENSE). Code in `vendor/` keeps [its own licenses](vendor/README.md).

@@ -32,24 +32,24 @@ pub struct Viewer {
 }
 
 priv fn make_plan(a: Viewer, adapter: bgpu.Adapter) -> mpm.Plan fails { mpm.Invalid } {
-    let accumulation = mpm.gpu.preferred(adapter)
+    let accumulation = mpm_gpu.preferred(adapter)
     let material = mpm.Material.parse(a.material)?
     let plan = mpm.Plan.new(particles: a.particles, side: a.side, lanes: 32, accumulation: accumulation, material: material)?
     plan.tune_drop(!a.flat)
 }
 
-priv fn open_scene(d: bgpu.Device, plan: mpm.Plan, scene: [mpm.Particle], a: Viewer) -> mpm.gpu.Solver
+priv fn open_scene(d: bgpu.Device, plan: mpm.Plan, scene: [mpm.Particle], a: Viewer) -> mpm_gpu.Solver
     needs { bgpu.Gpu, std.Log } fails { mpm.Invalid, bgpu.Error } {
     let sdf: Option<mpm.Field> = if a.flat { .None } else { .Some(mpm.Field.sphere(plan)?) }
     let field: Option<view mpm.Field> = if sdf is .Some(v) { .Some(v) } else { .None }
     let replay = (!a.stream && a.snapshot.is_none()) || a.cycle != 0
-    let solver = mpm.gpu.Solver.open(d, plan, scene, field, replay)?
+    let solver = mpm_gpu.Solver.open(d, plan, scene, field, replay)?
     errdefer solver.close()
     preroll(mut solver, a.steps)?
     solver
 }
 
-priv fn preroll(mut solver: mpm.gpu.Solver, steps: u32) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+priv fn preroll(mut solver: mpm_gpu.Solver, steps: u32) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let left = steps
     while left != 0 {
         let count = std.num.min(left, 32)

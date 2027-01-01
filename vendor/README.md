@@ -15,3 +15,10 @@ Local compatibility change for Blood 0.0.30 in `bgpu-vk/loader.blood` —
 Lookup owns the first missing symbol's text instead of storing a borrowed
 C string. No change to the native API, successful lookup path or generated
 function tables. The plain table builder otherwise fails with view_escapes.
+
+Local changes for browsers
+
+- `bgpu-hal/web/instance.blood` passes the optional WebGPU feature
+  `subgroups` through as `Features.SUBGROUP`.
+- `bgpu-hal/web/pipeline.blood` writes the `enable subgroups;` directive
+  that browsers require. naga omits it.

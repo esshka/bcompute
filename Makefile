@@ -5,7 +5,7 @@ VIDEO ?= out/bcompute.mp4
 FRAMES ?= 180
 MATERIALS := water sand snow
 
-.PHONY: all sim viewer mac-app export shaders validate-spv check compare bench bench-materials run preview
+.PHONY: all sim viewer mac-app export shaders validate-spv check compare bench bench-materials run preview release-check
 .NOTPARALLEL:
 
 all: sim viewer export
@@ -68,3 +68,9 @@ preview: viewer
 	mkdir -p out
 	@test ! -e "$(VIDEO)" || { echo "Already exists: $(VIDEO). Use make preview VIDEO=out/another.mp4"; exit 1; }
 	./build/viewer --stream --frames $(FRAMES) $(ARGS) | ffmpeg -hide_banner -loglevel error -f rawvideo -pixel_format rgba -video_size 1280x960 -framerate 30 -i pipe:0 -an -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p -movflags +faststart -n "$(VIDEO)"
+
+# Run before tagging: make release-check TAG=v0.1.0
+release-check:
+	@set -e; v="$(TAG)"; v="$${v#v}"; test -n "$$v" || { echo "usage: make release-check TAG=v0.1.0"; exit 1; }; \
+	for f in pkg/*/package.blood; do grep -qF "version: \"$$v\"" $$f || { echo "$$f: version is not $$v"; exit 1; }; done; \
+	grep -qF "## [$$v]" CHANGELOG.md || { echo "CHANGELOG.md: no section [$$v]"; exit 1; }

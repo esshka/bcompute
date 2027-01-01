@@ -77,7 +77,7 @@ priv fn live(a: Viewer) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.
     let adapter = instance.request_adapter(compatible_surface: .Some(surface), power_preference: .HighPerformance)?
     defer adapter.close()
     let plan = make_plan(a, adapter)?
-    let d = adapter.request_device(required_features: mpm.gpu.required(plan.options().accumulation))?
+    let d = adapter.request_device(required_features: mpm_gpu.required(plan.options().accumulation))?
     defer d.close()
     d.keep_errors()
     let solver = open_scene(d, plan, plan.drop_scene(a.lattice), a)?
@@ -162,7 +162,7 @@ priv fn live(a: Viewer) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.
             pass.end(mut encoder)
         }
         draw(r, mut encoder, target, depth, solver, .Some(ui))
-        let submitted = try bcompute.gpu.submit(d, move encoder)
+        let submitted = try bcompute_gpu.submit(d, move encoder)
         frame.present(surface, d)
         let _ = submitted?
         let _ = try { d.poll(.Poll)? } catch { e =>
@@ -173,5 +173,5 @@ priv fn live(a: Viewer) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.
         frames += 1
         if !playback.paused { age += 1 }
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
 }

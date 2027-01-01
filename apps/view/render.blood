@@ -116,7 +116,7 @@ priv fn select_draw(mut pass: bgpu.RenderPass, draw: Draw) {
 }
 
 priv fn draw(r: Renderer, mut encoder: bgpu.CommandEncoder, target: bgpu.TextureView, depth: bgpu.TextureView,
-             solver: mpm.gpu.Solver, controls: Option<Picker>,
+             solver: mpm_gpu.Solver, controls: Option<Picker>,
              timestamps: Option<bgpu.PassTimestampWrites> = .None) needs { bgpu.Gpu, std.Log } {
     let clear = bgpu_types.Color { r: 0.004, g: 0.008, b: 0.018, a: 1.0 }
     let pass = encoder.begin_render_pass(

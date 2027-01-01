@@ -29,9 +29,9 @@ To run the kernel, add `bcompute_gpu`, `bgpu` and `bgpu_types` as in [the simula
 
 ```blood
 pub fn prepare(d: bgpu.Device, mut scope: bgpu.Scope, src: bgpu.Buffer,
-               dst: bgpu.Buffer, n: u32) -> bcompute.gpu.Dispatch
+               dst: bgpu.Buffer, n: u32) -> bcompute_gpu.Dispatch
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
-    let pipeline = bcompute.gpu.Pipeline.compile(d, mut scope, double(n))?
+    let pipeline = bcompute_gpu.Pipeline.compile(d, mut scope, double(n))?
     pipeline.bind(d, mut scope, [src, dst], n)?
 }
 ```
@@ -47,14 +47,14 @@ A typical loop uses `mpm`, `mpm_gpu`, `bgpu` and `bgpu_types`. Add `bcompute_gpu
 ```blood
 pub fn simulate(adapter: bgpu.Adapter) -> Vec<mpm.Particle>
     needs { bgpu.Gpu, std.Log } fails { mpm.Invalid, bgpu.Error } {
-    let mode = mpm.gpu.preferred(adapter)
-    let d = adapter.request_device(required_features: mpm.gpu.required(mode))?
+    let mode = mpm_gpu.preferred(adapter)
+    let d = adapter.request_device(required_features: mpm_gpu.required(mode))?
     defer d.close()
     let base = mpm.Plan.new(side: 32, particles: 16384, accumulation: mode, material: .Sand)?
     let plan = base.tune_drop(true)
     let field = mpm.Field.sphere(plan)?
     let initial = plan.drop_scene()
-    let solver = mpm.gpu.Solver.open(d, plan, initial, .Some(field))?
+    let solver = mpm_gpu.Solver.open(d, plan, initial, .Some(field))?
     defer solver.close()
     solver.advance(4)?
     solver.snapshot()?
@@ -69,14 +69,14 @@ let pass = encoder.begin_compute_pass()
 solver.record(mut pass, 4)
 pass.end(mut encoder)
 // Record rendering here using solver.particle_buffer().
-let _ = bcompute.gpu.submit(d, move encoder)?
+let _ = bcompute_gpu.submit(d, move encoder)?
 ```
 
 Commands run in submission order. `advance` creates and submits its own command buffer. Both `advance` and `record` leave state on the GPU. `snapshot()` explicitly waits for results. `reset(initial)` reuses pipelines, clears the grid, seeds the transfer and restarts the rebin schedule. Use the same device and ordered queue for all solver and buffer access. Release the buffers with `solver.close()`.
 
 ## Add a grid pass
 
-For moving bodies, pass `mpm.gpu.Integration { keep_mass: true, cache_initial: true }` as the last argument to `Solver.open`. With `cache_initial` you can `replay` the same material without preparing extra pipelines.
+For moving bodies, pass `mpm_gpu.Integration { keep_mass: true, cache_initial: true }` as the last argument to `Solver.open`. With `cache_initial` you can `replay` the same material without preparing extra pipelines.
 
 Bind the solver-owned `solver.velocity_buffer()` as storage with `plan.nodes()` vec4 entries. The first three components hold velocity. With `keep_mass` enabled, the fourth holds node mass in particle units after accounting for accumulator scale. Empty nodes contain zeros.
 
@@ -97,7 +97,7 @@ Water supports normalized steps up to 1/16 time unit with `dt * bulk <= 4`. This
 For runtime switching, replace the solver setup and advance calls with the following code.
 
 ```blood
-let solver = mpm.gpu.Solver.open(d, plan, initial, .Some(field), true)?
+let solver = mpm_gpu.Solver.open(d, plan, initial, .Some(field), true)?
 defer solver.close()
 solver.advance(4)?
 solver.replay(.Snow)?
@@ -128,7 +128,7 @@ The `switchable` flag prepares all three pipeline sets and one GPU copy of the i
 - Draw exactly `plan.options().particles` particles. The solver owns group padding. External edits after seeding require a matching accumulator update.
 - When binding manually, put plastic `history` last in `seed` and `g2p2g` after optional SDF and permutation bindings. Water skips this resource.
 - On Metal at 16,384 particles or more, `PointList`, `PointSize` and `PointCoord` use a 32-byte vertex stride. Other paths use a 32-byte instance stride. Both compute sphere depth in the fragment shader.
-- `bcompute.gpu.Timestamps.create` reserves a timestamp pair per pass for up to 4,096 passes. Attach `pair(i)` to a compute or render pass and read intervals with `ticks(d)` afterward. This requires `TIMESTAMP_QUERY`. Otherwise use host timing and wait for queue completion.
+- `bcompute_gpu.Timestamps.create` reserves a timestamp pair per pass for up to 4,096 passes. Attach `pair(i)` to a compute or render pass and read intervals with `ticks(d)` afterward. This requires `TIMESTAMP_QUERY`. Otherwise use host timing and wait for queue completion.
 - For a custom SDF, use `mpm.Field.bake(plan) { x, y, z => ... }`. Return distance in cells, negative inside. Define it half a cell beyond the domain and match the grid dimensions. Omit the field in `Solver.open` for free motion.
 - Set `Options.rebin` and `Options.rebin_delay` yourself for other layouts. `tune_drop` assumes the initial `drop_scene` block.
 - The original PIC kernels also use 32-byte particles but put mass before momentum on the grid and use a 12-byte velocity stride. Keep those kernels together.

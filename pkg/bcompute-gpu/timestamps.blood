@@ -1,4 +1,4 @@
-namespace bcompute.gpu
+namespace bcompute_gpu
 
 /// Timestamp pairs around compute or graphics passes. Resolve once after
 /// the timed submissions. The caller retains the scope until readback.

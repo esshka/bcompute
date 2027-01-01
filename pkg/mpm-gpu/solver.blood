@@ -1,4 +1,4 @@
-namespace mpm.gpu
+namespace mpm_gpu
 
 priv const STORAGE: u64 = bgpu_types.BufferUsages.STORAGE
 priv const SRC: u64 = bgpu_types.BufferUsages.COPY_SRC
@@ -32,6 +32,15 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
                    field: Option<view mpm.Field> = .None, switchable: bool = false,
                    integration: Integration = Integration {}) -> Solver
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
+    Solver.open_configured(d, plan, initial, field, switchable, integration, .None)?
+}
+
+/// Configure a single material with an optional generated transport boundary.
+pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
+                              field: Option<view mpm.Field>, switchable: bool, integration: Integration,
+                              move custom: Option<CustomTransfer>) -> Solver
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
+    if switchable && custom.is_some() { fail mpm.Invalid { message: "custom transfer requires one material" } }
     let opt = plan.options()
     if !d.features().contains(required(opt.accumulation)) {
         fail bgpu.Error { kind: .Unavailable, message: "device missing features for ${opt.accumulation}" }
@@ -88,7 +97,7 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
     }
     let slots = Slots { seed: seed_slots, grid: grid_slots, step: particle_slots, history, spares: move spares,
                         keep_mass: integration.keep_mass }
-    let programs: Vec<Program> = [compile_program(d, mut resources, plan, field, slots)?]
+    let programs: Vec<Program> = [compile_program(d, mut resources, plan, field, slots, move custom)?]
     let original: Option<bgpu.Buffer> = .None
     if switchable || integration.cache_initial {
         original = .Some(resources.keep(d.create_buffer(label: "initial particles", size: particles.size(), usage: SRC | DST)))
@@ -99,7 +108,7 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
             let next = opt
             next.material = material
             let variant = mpm.Plan.new(next)?
-            programs.push(compile_program(d, mut resources, variant, field, slots)?)
+            programs.push(compile_program(d, mut resources, variant, field, slots, .None)?)
         }
     }
 
@@ -109,7 +118,7 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
     let pass = encoder.begin_compute_pass()
     programs[0].seed.record(mut pass)
     pass.end(mut encoder)
-    let _ = bcompute.gpu.submit(d, move encoder)?
+    let _ = bcompute_gpu.submit(d, move encoder)?
     Solver { device: d.share(), resources: move resources, programs, particles, momentum, velocity, original, history,
              bins: move bins, until_rebin: std.num.max(opt.rebin_delay, opt.rebin) }
 }
@@ -164,7 +173,7 @@ priv fn restart(mut s: Solver, index: u64, source: Option<bgpu.Buffer>) needs { 
     let pass = encoder.begin_compute_pass()
     s.programs[index].seed.record(mut pass)
     pass.end(mut encoder)
-    let _ = bcompute.gpu.submit(s.device, move encoder)?
+    let _ = bcompute_gpu.submit(s.device, move encoder)?
     s.current = index
     let opt = s.plan().options()
     s.until_rebin = std.num.max(opt.rebin_delay, opt.rebin)
@@ -220,7 +229,7 @@ pub fn Solver.advance(mut s: Solver, steps: u32) needs { bgpu.Gpu, std.Log } fai
     let pass = encoder.begin_compute_pass()
     s.record(mut pass, steps)
     pass.end(mut encoder)
-    let _ = bcompute.gpu.submit(s.device, move encoder)?
+    let _ = bcompute_gpu.submit(s.device, move encoder)?
 }
 
 /// Explicit synchronization for inspection or export only.

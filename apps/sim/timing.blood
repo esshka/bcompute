@@ -1,7 +1,7 @@
 namespace sim
 
 // Query resolution, mapping and reading happen outside of the wall timer.
-priv fn gpu_time(c: bcompute.gpu.Timestamps, d: bgpu.Device, prefix_batches: u32) -> Option<(f64, f64)>
+priv fn gpu_time(c: bcompute_gpu.Timestamps, d: bgpu.Device, prefix_batches: u32) -> Option<(f64, f64)>
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let ticks = c.ticks(d)?
     let elapsed = 0.0f64
@@ -17,7 +17,7 @@ priv fn gpu_time(c: bcompute.gpu.Timestamps, d: bgpu.Device, prefix_batches: u32
     .Some((elapsed * period, prefix * period))
 }
 
-priv fn timed_run(d: bgpu.Device, mut solver: mpm.gpu.Solver, a: Sim, timer: Option<bcompute.gpu.Timestamps>) -> f64
+priv fn timed_run(d: bgpu.Device, mut solver: mpm_gpu.Solver, a: Sim, timer: Option<bcompute_gpu.Timestamps>) -> f64
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let left = a.steps
     let query = 0u32
@@ -30,21 +30,21 @@ priv fn timed_run(d: bgpu.Device, mut solver: mpm.gpu.Solver, a: Sim, timer: Opt
         let pass = encoder.begin_compute_pass(timestamp_writes: timestamps)
         solver.record(mut pass, n)
         pass.end(mut encoder)
-        let _ = bcompute.gpu.submit(d, move encoder)?
+        let _ = bcompute_gpu.submit(d, move encoder)?
         query += 1
         left -= n
     }
-    bcompute.gpu.wait(d)?
+    bcompute_gpu.wait(d)?
     (std.perf.now_ns() - start).to_f64()
 }
 
 priv fn ms(value: f64) -> str { std.text.fmt_f64_fixed(value * 0.000001, 5) }
 
-priv fn measure(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Particle], a: Sim)
+priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Particle], a: Sim)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
     let scope = bgpu.Scope.new()
     defer scope.close(d)
-    let timer = bcompute.gpu.Timestamps.create(d, mut scope, (a.steps + a.batch - 1) / a.batch)
+    let timer = bcompute_gpu.Timestamps.create(d, mut scope, (a.steps + a.batch - 1) / a.batch)
     let wall: Vec<f64> = []
     let gpu: Vec<f64> = []
     // Separate full batches before the first scheduled rebin. During the
@@ -57,7 +57,7 @@ priv fn measure(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Partic
     solver.advance(a.warmup)?
     for run in 0..a.repeat {
         if a.warmup != 0 || run != 0 { solver.reset(initial)? }
-        bcompute.gpu.wait(d)?
+        bcompute_gpu.wait(d)?
         let elapsed = timed_run(d, mut solver, a, timer)?
         wall.push(elapsed / a.steps.to_f64())
         if timer is .Some(c) {
@@ -94,11 +94,11 @@ priv fn measure(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Partic
 
 // Marks inside the pass add a little idle time between dispatches, so the sum
 // can exceed the regular measurement. Use this for proportions.
-priv fn time_phases(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Particle], a: Sim)
+priv fn time_phases(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Particle], a: Sim)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
     let scope = bgpu.Scope.new()
     defer scope.close(d)
-    let .Some(timer) = bcompute.gpu.Timestamps.create(d, mut scope, (3 * a.batch + 2) / 2) else { return }
+    let .Some(timer) = bcompute_gpu.Timestamps.create(d, mut scope, (3 * a.batch + 2) / 2) else { return }
     solver.reset(initial)?
     let sums = [0.0f64, 0.0, 0.0]
     let left = a.steps
@@ -112,7 +112,7 @@ priv fn time_phases(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Pa
             timer.mark(mut p, 3 * i + k)
         }
         pass.end(mut encoder)
-        let _ = bcompute.gpu.submit(d, move encoder)?
+        let _ = bcompute_gpu.submit(d, move encoder)?
         let ticks = timer.ticks(d)?
         for i in 0..(3 * n).to_u64() { sums[i % 3] += (ticks[i + 1] - ticks[i]).to_f64() }
         left -= n

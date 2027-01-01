@@ -9,7 +9,7 @@ priv fn capture(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.
     let adapter = instance.request_adapter(power_preference: .HighPerformance)?
     defer adapter.close()
     let plan = make_plan(a, adapter)?
-    let features = mpm.gpu.required(plan.options().accumulation)
+    let features = mpm_gpu.required(plan.options().accumulation)
     let stamp = bgpu_types.Features.TIMESTAMP_QUERY
     if a.benchmark && adapter.features().contains(stamp) { features = features.union(stamp) }
     let d = adapter.request_device(required_features: features)?
@@ -75,7 +75,7 @@ priv fn capture(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.
         }
         draw(r, mut encoder, target, depth, solver, controls)
         encoder.copy_texture_to_buffer(color.as_image_copy(), .{ buffer: output, layout: .{ bytes_per_row: .Some(width * 4) } }, size)
-        let _ = bcompute.gpu.submit(d, move encoder)?
+        let _ = bcompute_gpu.submit(d, move encoder)?
         let rgba = d.read_buffer(output)?
         let errors = d.take_errors()
         if !errors.is_empty() { fail errors[0].clone() }

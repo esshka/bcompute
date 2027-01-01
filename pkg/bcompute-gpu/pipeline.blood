@@ -1,5 +1,5 @@
 /// Driver boundary for single-entry bcompute modules.
-namespace bcompute.gpu
+namespace bcompute_gpu
 
 @derive(Copy) priv struct Slot {
     bytes: u64

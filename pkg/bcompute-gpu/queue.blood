@@ -1,4 +1,4 @@
-namespace bcompute.gpu
+namespace bcompute_gpu
 
 /// Submit once per batch. No implicit wait.
 pub fn submit(d: bgpu.Device, move encoder: bgpu.CommandEncoder) -> u64
