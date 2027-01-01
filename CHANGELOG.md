@@ -5,7 +5,7 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
-## [Unreleased]
+## [0.2.1] - 2027-01-01
 
 ### Fixed
 
