@@ -118,7 +118,10 @@ priv fn write_math(mut w: Writer, m: bnaga.Module, i: bnaga.FunctionInfo, mut b:
             write_gl(mut w, mut b, GL_F_CLAMP, ty, id, [v[0], zero, one])
         }
         .Dot => {
-            if s.kind is .Float { put(mut b.body, OP_DOT, [ty, id, v[0], v[1]]) } else if t is .Vector { size, .. } {
+            if s.kind is .Float {
+                decorate_exact(mut w, id)
+                put(mut b.body, OP_DOT, [ty, id, v[0], v[1]])
+            } else if t is .Vector { size, .. } {
                 write_dot(mut w, mut b, id, ty, v[0], v[1], size.count(), 0, [0, 0, 0, 0], 0)
             }
         }

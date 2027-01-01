@@ -1,7 +1,8 @@
 namespace mpm_gpu
 
 // Packed transfers, block skipping and moving the records must only change
-// speed. Tiled plans evaluate the same expressions with plain 32-bit sums.
+// speed. Tiled plans evaluate the same expressions with plain 32-bit sums, and
+// direct ones without a tile.
 priv struct Final {
     particles: Vec<mpm.Particle>
     history: Vec<mpm.PlasticState>
@@ -38,13 +39,13 @@ priv fn assert_same(a: [mpm.Particle], b: [mpm.Particle]) {
     }
 }
 
-priv fn compare(opt: mpm.Options, steps: u32, rush: bool) needs { bgpu.Gpu, std.Log }
+priv fn compare(opt: mpm.Options, steps: u32, rush: bool, mode: mpm.Accumulation = .Packed) needs { bgpu.Gpu, std.Log }
     fails { bgpu.Error, mpm.Invalid } {
     let instance = bgpu.Instance.new()
     defer instance.close()
     let adapter = instance.request_adapter(power_preference: .HighPerformance)?
     defer adapter.close()
-    let needed = required(.Packed)
+    let needed = required(mode)
     if !adapter.features().contains(needed) { return }
     let d = adapter.request_device(required_features: needed)?
     defer d.close()
@@ -63,7 +64,7 @@ priv fn compare(opt: mpm.Options, steps: u32, rush: bool) needs { bgpu.Gpu, std.
     let reference = opt
     reference.accumulation = .Tiled
     let tested = opt
-    tested.accumulation = .Packed
+    tested.accumulation = mode
     let a = final_state(d, reference, scene, steps)?
     let b = final_state(d, tested, scene, steps)?
     assert_same(a.particles, b.particles)
@@ -106,6 +107,17 @@ test "packed transfers match tiled ones with a partial group" {
     provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
         for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
             compare(mpm.Options { particles: 20003, side: 33, rebin: 8, material }, 400, false)?
+        }
+    } }
+}
+
+// The deposit sits in another shader around the same arithmetic. A driver that
+// fuses a product and a sum in only one of them changes the last bits.
+@tag("gpu")
+test "direct transfers match tiled ones bit by bit" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
+            compare(mpm.Options { particles: 20003, side: 33, rebin: 8, material }, 400, false, .Fixed)?
         }
     } }
 }

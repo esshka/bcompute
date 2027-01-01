@@ -189,6 +189,7 @@ priv fn write_binary(mut w: Writer, m: bnaga.Module, i: bnaga.FunctionInfo, mut 
         write_by_columns(mut w, mut b, id, ty, x, y, columns, rows, scalar, if op is .Add { OP_F_ADD } else { OP_F_SUB })
         return id
     }
+    if float && (op is .Add | .Subtract | .Multiply | .Divide) { decorate_exact(mut w, id) }
     let code = match op {
         .Add => if float { OP_F_ADD } else { OP_I_ADD }
         .Subtract => if float { OP_F_SUB } else { OP_I_SUB }
@@ -240,6 +241,7 @@ priv fn write_by_columns(mut w: Writer, mut b: Block, id: u32, ty: u32, x: u32, 
         put(mut b.body, OP_COMPOSITE_EXTRACT, [column, l, x, k])
         put(mut b.body, OP_COMPOSITE_EXTRACT, [column, r, y, k])
         put(mut b.body, op, [column, one, l, r])
+        decorate_exact(mut w, one)
         ids.push(one)
     }
     put2(mut b.body, OP_COMPOSITE_CONSTRUCT, [ty, id], ids)

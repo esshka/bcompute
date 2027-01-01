@@ -123,6 +123,10 @@ priv fn require_hit_objects(mut w: Writer) fails { Error } {
 
 priv fn decorate(mut w: Writer, id: u32, decoration: u32, operands: [u32]) { put2(mut w.annotations, OP_DECORATE, [id, decoration], operands) }
 
+/// Keeps a driver from fusing this float operation with another one. It may do so in one shader and not in the next, and
+/// then the same expression has other bits.
+priv fn decorate_exact(mut w: Writer, id: u32) { decorate(mut w, id, DECO_NO_CONTRACTION, []) }
+
 /// Names `id`, when names are wanted.
 priv fn name_id(mut w: Writer, id: u32, name: str) { if w.debug { put_text(mut w.names, OP_NAME, [id], name, []) } }
 priv fn name_member(mut w: Writer, id: u32, index: u32, name: str) { if w.debug { put_text(mut w.names, OP_MEMBER_NAME, [id, index], name, []) } }

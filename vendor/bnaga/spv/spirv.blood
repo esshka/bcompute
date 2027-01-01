@@ -310,6 +310,7 @@ priv const DECO_MATRIX_STRIDE: u32 = 7
 priv const DECO_BUILT_IN: u32 = 11
 priv const DECO_NO_PERSPECTIVE: u32 = 13
 priv const DECO_FLAT: u32 = 14
+priv const DECO_NO_CONTRACTION: u32 = 42
 priv const DECO_CENTROID: u32 = 16
 priv const DECO_SAMPLE: u32 = 17
 priv const DECO_INVARIANT: u32 = 18

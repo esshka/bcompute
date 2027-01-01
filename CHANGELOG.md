@@ -5,6 +5,12 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [Unreleased]
+
+### Fixed
+
+- On Vulkan, `fixed` gives the same bits as `tiled` and `packed`. NVIDIA's driver fused products and sums in one shader and not in another. The last bits of results on Vulkan differ from 0.2.0.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added

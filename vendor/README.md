@@ -17,6 +17,11 @@ Lookup owns the first missing symbol's text instead of storing a borrowed
 C string. No change to the native API, successful lookup path or generated
 function tables. The plain table builder otherwise fails with view_escapes.
 
+Local change for equal results in `bnaga/spv/{expr,math,writer,spirv}.blood` —
+float sums, differences, products, quotients and dot products get the SPIR-V
+decoration `NoContraction`. Without it a driver may fuse a product and a sum
+in one shader and not in the next, and the same expression has other bits.
+
 Local changes for browsers
 
 - `bgpu-hal/web/instance.blood` passes the optional WebGPU feature
