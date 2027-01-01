@@ -19,8 +19,9 @@
     <p class="tag">MLS-MPM &nbsp; / &nbsp; 3D SIMULATION</p>
     <h1>GPU physics in <a href="https://github.com/anomalyco/blood">Blood.</a></h1>
     <p>Drop one million particles onto a sphere. See how water, sand and snow respond to the same impact.</p>
-    <a class="button" href="#start">Run locally ↓</a>
-    <a class="more" href="../docs/design.md">How it works ↗</a>
+    <a class="button" href="https://esshka.github.io/bphysics/live/">Try the water live →</a>
+    <a class="more" href="#start">Run locally ↓</a>
+    <p class="live">The live demo is the sluice from <a href="https://esshka.github.io/bphysics/">bphysics</a>. Water simulated by bcompute turns a wheel in your browser.</p>
   </section>
   <figure>
     <div class="labels"><span>Water</span><span>Sand</span><span>Snow</span></div>
@@ -96,6 +97,7 @@
       <p class="tag">QUICK START</p>
       <h2>Run the viewer</h2>
       <p>Get the <a href="../README.md">source</a> and install <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.30">Blood 0.0.30</a> with a compatible Clang. On Apple silicon use Apple Clang 17+ or Clang 18+. Run from the repository root.</p>
+      <p>The <a href="../docs/design.md">design notes</a> explain how the solver works.</p>
       <p>Press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to switch materials, <kbd>Space</kbd> to pause and <kbd>R</kbd> to replay.</p>
     </div>
     <pre><code><em># Build and run the million-particle scene</em>
@@ -106,6 +108,6 @@ make all
 ./build/export</code></pre>
   </section>
 </main>
-<footer><a class="brand" href="./"><img src="mark.svg" width="22" height="22" alt="">bcompute</a><a href="../docs/materials.md">Material models ↗</a></footer>
+<footer><a class="brand" href="./"><img src="mark.svg" width="22" height="22" alt="">bcompute</a><nav><a href="../docs/materials.md">Material models ↗</a><a href="https://esshka.github.io/bphysics/">bphysics ↗</a></nav></footer>
 </body>
 </html>
