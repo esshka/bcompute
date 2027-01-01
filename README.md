@@ -146,16 +146,32 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA
 
 ## Use the packages
 
-Blood packages come straight from Git. All packages in this repository share one [SemVer](CHANGELOG.md) version.
+All packages in this repository share one [SemVer](CHANGELOG.md) version. The two without GPU drivers install from Git.
 
 ```sh
 blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/bcompute
 blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm
-blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/bcompute-gpu --name=bcompute_gpu --caps=.Env --allow-ffi
-blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm-gpu --name=mpm_gpu --caps=.Env --allow-ffi
 ```
 
-Take only the ones you need. For the two GPU packages the first run prints the `Grant` lines for the GPU driver packages and changes nothing. Paste them into `grants: [...]` in your `package.blood` and run the command again.
+`bcompute_gpu` and `mpm_gpu` reach the graphics drivers through bgpu. Blood refuses that access to fetched packages, so add the repository to your workspace as a submodule. It then supplies all four packages. Do not combine it with `blood pkg add`.
+
+```sh
+git submodule add https://github.com/esshka/bcompute vendor/bcompute
+git -C vendor/bcompute checkout v0.1.0
+```
+
+```blood
+// workspace.blood
+Workspace { members: ["app", "vendor/bcompute/pkg/*", "vendor/bcompute/vendor/*"] }
+
+// app/package.blood
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [Dep { name: "mpm_gpu", caps: [.Env], allow_ffi: true }]
+    caps: [.Env, .Stdio]
+}
+```
 
 ## Workspace
 
