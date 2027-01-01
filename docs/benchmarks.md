@@ -100,7 +100,9 @@ With rendering and four steps per frame, the viewer reaches 322.3 FPS for water,
 
 ### Agreement between modes
 
-`packed` matched `tiled` byte for byte in particles and plastic history for all three materials, including one million particles and a dense scene at the speed limit. Run `blood test pkg/mpm-gpu/packed_tests.blood --release` to repeat this. On this adapter `tiled` and `subgroup` also matched each other after 300 steps, but not `fixed`. Positions differed by up to 1.2 × 10⁻⁴ cells on the small scene. The `cmp` checks above hold on the M1 Max only.
+`packed` matched `tiled` byte for byte in particles and plastic history for all three materials, including one million particles and a dense scene at the speed limit. Run `blood test pkg/mpm-gpu/packed_tests.blood --release` to repeat this. After 0.2.0, `fixed` and `subgroup` match them too, so `make compare` passes on this adapter.
+
+Up to 0.2.0, `fixed` differed here. NVIDIA's driver fused products and sums into one rounding, in one shader and not in another. The first bits changed in the second step. After 600 steps of `make compare`, positions were up to 4 × 10⁻⁴ cells apart for water and snow and 3 × 10⁻³ for sand. The SPIR-V now forbids this with `NoContraction`. Water takes about 2% longer per step after the impact, snow 1%, and sand and the rendering did not change measurably. The timings in this section are from before. Browsers and Metal compile their own shaders, without this rule.
 
 ```sh
 pip install taichi warp-lang numpy
