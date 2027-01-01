@@ -1,0 +1,112 @@
+namespace viewer
+
+/// Watch an MLS-MPM drop. Choose 1 water, 2 sand or 3 snow. Drag to orbit, scroll to zoom, Space to pause, N to step, R to reset.
+@derive(cli.Command)
+pub struct Viewer {
+    @cli.Command(short: "n", default: "16384", help: "Number of particles")
+    pub particles: u32
+    @cli.Command(default: "32", help: "Nodes per axis")
+    pub side: u32
+    @cli.Command(default: "water", help: "Initial material: water, sand or snow")
+    pub material: str
+    @cli.Command(default: "0", help: "Replay with the next material every N frames, 0 for manual selection")
+    pub cycle: u32
+    @cli.Command(help: "Include the live material selector in snapshots or video")
+    pub controls: bool
+    @cli.Command(help: "Time 4 steps plus rendering per offscreen frame (750 frames by default)")
+    pub benchmark: bool
+    @cli.Command(help: "Remove the sphere")
+    pub flat: bool
+    @cli.Command(help: "Use the original regular lattice instead of stratified samples")
+    pub lattice: bool
+    @cli.Command(help: "Render one PPM image without opening a window")
+    pub snapshot: Option<str>
+    @cli.Command(help: "Write --frames raw RGBA frames to stdout, 1280x960 at 30 fps")
+    pub stream: bool
+    @cli.Command(default: "0", help: "Initial number of substeps (0..4096)")
+    pub steps: u32
+    @cli.Command(default: "0", help: "Stop after this many frames, or 0 to run until closed")
+    pub frames: u32
+    @cli.Command(help: "Start paused")
+    pub paused: bool
+}
+
+priv fn make_plan(a: Viewer, adapter: bgpu.Adapter) -> mpm.Plan fails { mpm.Invalid } {
+    let accumulation = mpm.gpu.preferred(adapter)
+    let material = mpm.Material.parse(a.material)?
+    let plan = mpm.Plan.new(particles: a.particles, side: a.side, lanes: 32, accumulation: accumulation, material: material)?
+    plan.tune_drop(!a.flat)
+}
+
+priv fn open_scene(d: bgpu.Device, plan: mpm.Plan, scene: [mpm.Particle], a: Viewer) -> mpm.gpu.Solver
+    needs { bgpu.Gpu, std.Log } fails { mpm.Invalid, bgpu.Error } {
+    let sdf: Option<mpm.Field> = if a.flat { .None } else { .Some(mpm.Field.sphere(plan)?) }
+    let field: Option<view mpm.Field> = if sdf is .Some(v) { .Some(v) } else { .None }
+    let replay = (!a.stream && a.snapshot.is_none()) || a.cycle != 0
+    let solver = mpm.gpu.Solver.open(d, plan, scene, field, replay)?
+    errdefer solver.close()
+    preroll(mut solver, a.steps)?
+    solver
+}
+
+priv fn preroll(mut solver: mpm.gpu.Solver, steps: u32) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let left = steps
+    while left != 0 {
+        let count = std.num.min(left, 32)
+        solver.advance(count)?
+        left -= count
+    }
+}
+
+priv fn run(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio, bgpu.Gpu, bgpu_window.System, std.Log }
+    fails { std.sys.IoError, mpm.Invalid, bgpu.Error, bgpu_window.Error } {
+    if a.steps > 4096 { fail mpm.Invalid { message: "steps must be in 0..4096" } }
+    let material = mpm.Material.parse(a.material)?
+    let _ = mpm.Plan.new(side: a.side, particles: a.particles, material: material)?
+    if a.stream && (a.frames == 0 || a.snapshot.is_some()) {
+        fail mpm.Invalid { message: "--stream requires --frames and excludes --snapshot" }
+    }
+    if a.benchmark && (a.stream || a.snapshot.is_some() || a.cycle != 0 || a.frames > 2048) {
+        fail mpm.Invalid { message: "--benchmark requires a single material, up to 2048 frames, no recording" }
+    }
+    if a.snapshot.is_some() || a.stream || a.benchmark {
+        capture(a)?
+    } else {
+        live(a)?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    // One binary for Finder and the CLI. Explicit arguments always win.
+    let raw = std.os.args()
+    if raw.is_empty() && std.os.argv0_bytes() is .Some(bytes) {
+        let path = bytes.to_str() ?? ""
+        if path.ends_with(".app/Contents/MacOS/bcompute") {
+            raw = ["-n", "1000000", "--side", "128"]
+        }
+    }
+    let args = try { cli.parse<Viewer>(raw)? } catch { usage => return cli.report(usage) }
+    provide { std.Unsafe } { provide { bgpu.Gpu, bgpu_window.System, std.Log.Null } {
+        try {
+            run(args)?
+            0
+        } catch {
+            mpm.Invalid { message } => {
+                std.sys.Stdio.eprintln("viewer: $message")
+                2
+            }
+            bgpu.Error { kind, message, .. } => {
+                std.sys.Stdio.eprintln("viewer: $kind $message")
+                1
+            }
+            bgpu_window.Error { message } => {
+                std.sys.Stdio.eprintln("viewer: $message")
+                1
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("viewer: cannot write output")
+                1
+            }
+        }
+    } }
+}

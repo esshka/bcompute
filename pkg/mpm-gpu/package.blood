@@ -1,0 +1,12 @@
+Package {
+    name: "mpm_gpu"
+    src: "."
+    deps: [
+        Dep { name: "mpm" }
+        Dep { name: "bcompute_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu_types", caps: [.Env] }
+    ]
+    caps: [.Env]
+    ffi: Ffi {}
+}

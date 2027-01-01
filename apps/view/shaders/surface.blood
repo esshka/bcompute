@@ -1,0 +1,144 @@
+namespace viewer
+
+priv fn grid_line(mut k: bcompute.Kernel, x: bcompute.F32) -> bcompute.F32 {
+    let half = k.f(0.5)
+    let t = k.mul(x, half)
+    let fraction = k.fract(t)
+    let centre = k.sub(fraction, half)
+    let d = k.abs(centre)
+    let distance = times(mut k, d, 32.0)
+    let one = k.f(1.0)
+    let ramp = k.sub(one, distance)
+    k.clamp(ramp, 0.0, 1.0)
+}
+
+priv fn ground(side: u32) -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("ground")
+    let data = k.attribute4(0)
+    let world = k.xyz(data)
+    let x = k.element(world, 0)
+    let z = k.element(world, 2)
+    let a = grid_line(mut k, x)
+    let b = grid_line(mut k, z)
+    let line = k.add(a, b)
+    let base = rgb(mut k, 0.027, 0.044, 0.078)
+    let ink = rgb(mut k, 0.045, 0.066, 0.098)
+    let grid = k.madd3(base, ink, line)
+    let centre = k.f((side.to_f32() - 1.0) * 0.5)
+    let dx = k.sub(x, centre)
+    let dz = k.sub(z, centre)
+    let xx = k.abs(dx)
+    let zz = k.abs(dz)
+    let width = k.w(data)
+    let border = k.f(0.08)
+    let radius = k.sub(width, border)
+    let top = k.greater(xx, radius)
+    let right = k.greater(zz, radius)
+    let edge = k.either(top, right)
+    let rim = rgb(mut k, 0.13, 0.25, 0.33)
+    let color = k.choose3(edge, rim, grid)
+    let one = k.f(1.0)
+    let rgba = k.vec4(color, one)
+    k.finish_fragment(rgba)
+}
+
+priv fn disc(mut k: bcompute.Kernel, uv: bcompute.Vec3) -> bcompute.F32 {
+    let r2 = k.dot(uv, uv)
+    let one = k.f(1.0)
+    let outside = k.greater(r2, one)
+    k.discard_if(outside)
+    k.sub(one, r2)
+}
+
+// Metal's point coordinates start at the top left. Local sphere
+// coordinates use the same upward Y axis as the quad path.
+priv fn point_xy(mut k: bcompute.Kernel) -> (bcompute.F32, bcompute.F32) {
+    let (u, v) = k.point_coord()
+    let one = k.f(1.0)
+    let x = k.add(u, u)
+    let y = k.add(v, v)
+    (k.sub(x, one), k.sub(one, y))
+}
+
+priv fn shadow(side: u32, sprite: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("shadow")
+    let a = k.attribute4(0)
+    let b = k.attribute4(1)
+    let uv = k.xyz(a)
+    let world = k.xyz(b)
+    if sprite {
+        let (x, y) = point_xy(mut k)
+        let ca = k.element(uv, 0)
+        let sa = k.element(uv, 1)
+        let inv = k.element(uv, 2)
+        let z = k.mul(y, inv)
+        let cx = k.mul(ca, x)
+        let sz = k.mul(sa, z)
+        let sx = k.mul(sa, x)
+        let cz = k.mul(ca, z)
+        let dx = k.sub(cx, sz)
+        let dz = k.add(sx, cz)
+        let zero = k.f(0.0)
+        let back = k.sub(zero, dz)
+        let delta = k.vec3(dx, zero, back)
+        world = k.add3(world, delta)
+        uv = k.vec3(x, z, zero)
+    }
+    let height = disc(mut k, uv)
+    let low = k.f(1.0)
+    let high = k.f(side.to_f32() - 2.0)
+    for axis in [0u32, 2u32] {
+        let coord = k.element(world, axis)
+        let left = k.greater(low, coord)
+        let right = k.greater(coord, high)
+        let outside = k.either(left, right)
+        k.discard_if(outside)
+    }
+    let opacity = k.w(a)
+    let falloff = k.mul(height, height)
+    let alpha = k.mul(falloff, opacity)
+    let shade = rgb(mut k, 0.002, 0.004, 0.012)
+    let rgba = k.vec4(shade, alpha)
+    k.finish_fragment(rgba)
+}
+
+// Analytic sphere depth keeps overlapping particles and the collider in
+// the same 3D depth test, even when their quads intersect.
+priv fn beads(sprite: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("beads")
+    let a = k.attribute4(0)
+    let b = k.attribute4(1)
+    let uv = k.xyz(a)
+    let diffuse = k.xyz(b)
+    let (x, y) = if sprite { point_xy(mut k) } else { (k.element(uv, 0), k.element(uv, 1)) }
+    let gloss = k.element(uv, 2)
+    let zero = k.f(0.0)
+    let plane = k.vec3(x, y, zero)
+    let h2 = disc(mut k, plane)
+    let height = k.sqrt(h2)
+    let normal = k.vec3(x, y, height)
+    let light = rgb(mut k, -0.44, 0.76, 0.48)
+    let half = rgb(mut k, -0.256, 0.442, 0.86)
+    let cos_light = k.dot(normal, light)
+    let cos_spec = k.dot(normal, half)
+    let direct = k.clamp(cos_light, 0.0, 1.0)
+    let specular = k.clamp(cos_spec, 0.0, 1.0)
+    for _ in 0..5 { specular = k.mul(specular, specular) }
+    specular = k.mul(specular, gloss)
+    let ambient = k.f(0.24)
+    let intensity = k.add(ambient, direct)
+    let lit = k.scale3(diffuse, intensity)
+    let one = k.f(1.0)
+    let edge = k.sub(one, height)
+    let fresnel = k.mul(edge, edge)
+    let rim_light = rgb(mut k, 0.20, 0.34, 0.45)
+    let highlight = rgb(mut k, 0.85, 0.92, 1.0)
+    let rim = k.madd3(lit, rim_light, fresnel)
+    let polished = k.madd3(rim, highlight, specular)
+    let rgba = k.vec4(polished, one)
+    let centre = k.w(b)
+    let radius = k.w(a)
+    let offset = k.mul(radius, height)
+    let depth = k.sub(centre, offset)
+    k.finish_fragment(rgba, .Some(depth))
+}

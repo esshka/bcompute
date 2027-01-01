@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="panel" x2="0" y2="1">
+      <stop stop-color="#203a55"/>
+      <stop offset="1" stop-color="#091223"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0.2" y2="1">
+      <stop stop-color="#627c94"/>
+      <stop offset="1" stop-color="#081122"/>
+    </linearGradient>
+    <radialGradient id="shade">
+      <stop stop-color="#020714"/>
+      <stop offset=".72" stop-color="#020714" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#020714" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="grain0" cx=".35" cy=".24" r=".79">
+      <stop stop-color="#e3ffff"/>
+      <stop offset=".24" stop-color="#5ce9ff"/>
+      <stop offset=".76" stop-color="#1393ec"/>
+      <stop offset="1" stop-color="#0c4ca4"/>
+    </radialGradient>
+    <radialGradient id="grain1" cx=".35" cy=".24" r=".79">
+      <stop stop-color="#fff9de"/>
+      <stop offset=".24" stop-color="#ffd282"/>
+      <stop offset=".76" stop-color="#ed8f2f"/>
+      <stop offset="1" stop-color="#a5470c"/>
+    </radialGradient>
+    <radialGradient id="grain2" cx=".35" cy=".24" r=".79">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".24" stop-color="#f0f9ff"/>
+      <stop offset=".76" stop-color="#bad7f3"/>
+      <stop offset="1" stop-color="#708eb4"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="109" width="824" height="828" rx="193" fill="#061225" opacity=".12"/>
+  <rect x="100" y="100" width="824" height="824" rx="193" fill="url(#panel)" stroke="url(#edge)" stroke-width="8"/>
+  <g transform="translate(284,284)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain0)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(512,284)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain1)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(740,284)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain2)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(284,512)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain0)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(512,512)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain1)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(740,512)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain2)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(284,740)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain0)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(512,740)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain1)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+  <g transform="translate(740,740)">
+    <ellipse cy="19" rx="116" ry="112" fill="url(#shade)"/>
+    <circle r="98" fill="url(#grain2)"/>
+    <ellipse cx="-23" cy="-52" rx="24" ry="15" transform="rotate(-12)" fill="#fff" opacity=".41"/>
+  </g>
+</svg>

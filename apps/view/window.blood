@@ -1,0 +1,177 @@
+namespace viewer
+
+@derive(Copy) priv struct Playback {
+    paused: bool
+    single: bool = false
+    material: mpm.Material
+    restart: bool = false
+    quit: bool = false
+    pointer: Option<(f32, f32)> = .None
+    remainder: f64 = 0.0
+    previous: u64
+}
+
+priv fn select_material(mut playback: Playback, material: mpm.Material) {
+    playback.material = material
+    playback.restart = true
+}
+
+priv fn handle(mut playback: Playback, mut orbit: Camera, event: bgpu_window.Event, w: u32, h: u32) {
+    match event {
+        .CloseRequested | .Key { key: .Escape, pressed: true } => playback.quit = true
+        .Key { key: .Space, pressed: true } => playback.paused = !playback.paused
+        .Key { key: .Char('1'), pressed: true } => select_material(mut playback, .Water)
+        .Key { key: .Char('2'), pressed: true } => select_material(mut playback, .Sand)
+        .Key { key: .Char('3'), pressed: true } => select_material(mut playback, .Snow)
+        .Key { key: .Char(82), pressed: true } => playback.restart = true
+        .MouseMoved { x, y } => {
+            playback.pointer = .Some((x, y))
+            adjust(mut orbit, event)
+        }
+        .MouseButton { button: .Left, pressed: true } => {
+            if playback.pointer is .Some(pos) {
+                if hit_button(w, h, pos.0, pos.1) is .Some(m) {
+                    select_material(mut playback, m)
+                    return
+                }
+            }
+            adjust(mut orbit, event)
+        }
+        .Key { key: .Char(78), pressed: true } => {
+            playback.paused = true
+            playback.single = true
+        }
+        _ => adjust(mut orbit, event)
+    }
+}
+
+priv fn substeps(mut p: Playback) -> u32 {
+    let now = std.perf.now_ns()
+    let elapsed = now - p.previous
+    p.previous = now
+    if p.paused {
+        if p.single {
+            p.single = false
+            return 1
+        }
+        return 0
+    }
+    // Simulated time is independent of the display's refresh rate. Cap
+    // catch-up after a window was hidden or the system stopped scheduling us.
+    p.remainder += elapsed.to_f64() * 0.00000024
+    let whole = p.remainder.floor()
+    p.remainder -= whole
+    std.num.min(whole.to_u32(), 8)
+}
+
+priv fn live(a: Viewer) needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, bgpu.Gpu, bgpu_window.System, std.Log }
+    fails { bgpu_window.Error, bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let count = if a.particles == 1000000 { "1 000 000" } else { "${a.particles}" }
+    let window = bgpu_window.Window.open(title: "bcompute   /   $count particles    ·    Space pause    N step    R reset",
+                                         width: 1152, height: 864)?
+    defer window.close()
+    let instance = bgpu.Instance.from_env(window.handle().display)
+    defer instance.close()
+    let surface = instance.create_surface(window.handle())?
+    defer surface.close()
+    let adapter = instance.request_adapter(compatible_surface: .Some(surface), power_preference: .HighPerformance)?
+    defer adapter.close()
+    let plan = make_plan(a, adapter)?
+    let d = adapter.request_device(required_features: mpm.gpu.required(plan.options().accumulation))?
+    defer d.close()
+    d.keep_errors()
+    let solver = open_scene(d, plan, plan.drop_scene(a.lattice), a)?
+    defer solver.close()
+    let (width, height) = window.size()
+    let .Some(config) = surface.get_default_config(adapter, width, height) else {
+        fail bgpu.Error { kind: .Unavailable, message: "no supported presentation format" }
+    }
+    config.present_mode = .Fifo
+    let caps = surface.get_capabilities(adapter)
+    for format in caps.formats {
+        if format is .Bgra8UnormSrgb | .Rgba8UnormSrgb {
+            config.format = format
+            break
+        }
+    }
+    surface.configure(d, config)
+    let resources = bgpu.Scope.new()
+    defer resources.close(d)
+    let r = renderer(d, mut resources, plan, !a.flat, config.format)?
+    let ui = picker(d, mut resources, config.format)?
+    let depth = depth_target(d, width, height)
+    defer d.drop(depth)
+    let orbit = Camera {}
+    let playback = Playback { paused: a.paused, previous: std.perf.now_ns(), material: plan.options().material }
+    let frames = 0u64
+    let age = 0u64
+    let paint_ui = true
+    std.sys.Stdio.write_out("${adapter.get_info().name}   ${a.particles} particles   ${a.side}^3   1 Water / 2 Sand / 3 Snow   Space / N / R / Esc\n")?
+    while window.is_open() && (a.frames == 0 || frames < a.frames.to_u64()) {
+        if a.cycle != 0 && age >= a.cycle.to_u64() && !playback.paused {
+            let next = next_material(playback.material)
+            select_material(mut playback, next)
+        }
+        while window.next_event() is .Some(event) { handle(mut playback, mut orbit, event, config.width, config.height) }
+        if playback.quit { break }
+        let (w, h) = window.size()
+        if w == 0 || h == 0 {
+            std.time.sleep(std.time.millis(40))
+            continue
+        }
+        if config.width != w || config.height != h {
+            config.width = w
+            config.height = h
+            surface.configure(d, config)
+            d.drop(depth)
+            depth = depth_target(d, w, h)
+            orbit.dirty = true
+            paint_ui = true
+        }
+        if playback.restart {
+            solver.replay(playback.material)?
+            playback.restart = false
+            playback.remainder = 0.0
+            playback.previous = std.perf.now_ns()
+            playback.single = false
+            age = 0
+            paint_ui = true
+            orbit.dirty = true
+            std.sys.Stdio.write_out("${playback.material}\n")?
+        }
+        if paint_ui {
+            paint(mut ui, d, w, h, playback.material)
+            paint_ui = false
+        }
+        if orbit.dirty {
+            upload(orbit, d, r, solver.plan(), w, h)
+            orbit.dirty = false
+        }
+        let frame = try { surface.get_current_texture(d)? } catch { e => {
+            if e is .Lost | .Validation { fail bgpu.Error { kind: .DeviceLost, message: "presentation failed: $e" } }
+            if e is .Outdated { surface.configure(d, config) }
+            std.time.sleep(std.time.millis(15))
+            continue
+        } }
+        let target = d.create_view(frame.texture())
+        let encoder = d.create_command_encoder()
+        let n = substeps(mut playback)
+        if n != 0 {
+            let pass = encoder.begin_compute_pass()
+            solver.record(mut pass, n)
+            pass.end(mut encoder)
+        }
+        draw(r, mut encoder, target, depth, solver, .Some(ui))
+        let submitted = try bcompute.gpu.submit(d, move encoder)
+        frame.present(surface, d)
+        let _ = submitted?
+        let _ = try { d.poll(.Poll)? } catch { e =>
+            fail bgpu.Error { kind: .DeviceLost, message: e.text() }
+        }
+        let errors = d.take_errors()
+        if !errors.is_empty() { fail errors[0].clone() }
+        frames += 1
+        if !playback.paused { age += 1 }
+    }
+    bcompute.gpu.wait(d)?
+}

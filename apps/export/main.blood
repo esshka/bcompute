@@ -1,0 +1,91 @@
+/// Offline shader export. No driver is loaded here.
+namespace demo
+
+priv fn export_shader(m: bnaga.Module, prefix: str = "", capabilities: u64 = 0) -> bool
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let name = m.entry_points[0].name.clone()
+    let path = "$prefix$name"
+    let validation = bnaga.ValidationOptions {}
+    validation.capabilities |= capabilities
+    let info = try { bnaga.validate(m, validation)? } catch { e => {
+        let why = std.text.join(e.chain, " -> ")
+        std.sys.Stdio.eprintln("$path $why")
+        return false
+    } }
+    // Match bgpu's Vulkan backend. Shared arrays must not inherit
+    // storage-only layout decorations when their element types coincide.
+    let spv = bnaga.spv.Options { separate_layouts: true, zero_initialize: .None }
+    if capabilities & bnaga.CAP_SUBGROUP != 0 { spv.minor = 3 }
+    let binary = try { bnaga.spv.write(m, info, spv, .None)? } catch { e => {
+        std.sys.Stdio.eprintln(e.text())
+        return false
+    } }
+    let options = bnaga.msl.Options { lang_version: .{ major: 2, minor: 4 },
+        fake_missing_bindings: false, zero_initialize_workgroup_memory: false }
+    if capabilities & bnaga.CAP_SHADER_FLOAT32_ATOMIC != 0 { options.lang_version = .{ major: 3, minor: 0 } }
+    let slots = bnaga.msl.EntryPointResources {}
+    for g in m.globals {
+        if g.space is .WorkGroup { continue }
+        let .Some(b) = g.binding else { return false }
+        let .Storage { access } = g.space else { return false }
+        slots.resources.push(bnaga.msl.BoundResource {
+            binding: b,
+            target: .{ buffer: .Some(b.binding.to_u8()), mutable: access & bnaga.ACCESS_STORE != 0 },
+        })
+    }
+    let _ = options.per_entry_point.insert(name.clone(), slots)
+    let metal = try { bnaga.msl.write(m, info, options, bnaga.msl.PipelineOptions {})? } catch { e => {
+        std.sys.Stdio.eprintln(e.text())
+        return false
+    } }
+    if metal.info.entry_point_names.len() != 1 || !metal.info.entry_point_names[0].is_ok() {
+        std.sys.Stdio.eprintln("MSL binding error")
+        return false
+    }
+    let bytes = std.bytes.Bytes.with_capacity(4 * binary.len())
+    for x in binary { bytes.push_u32_le(x) }
+    std.sys.Fs.write("out/$path.spv", bytes.into_vec())?
+    std.sys.write_text("out/$path.metal", metal.text)?
+    std.sys.Stdio.write_out("$path  SPIR-V ${binary.len()} words, Metal ${metal.text.len()} bytes\n")?
+    true
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, mpm.Invalid } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("out")?
+        if !export_shader(mpm.p2g())? { return 1 }
+        if !export_shader(mpm.grid_update())? { return 1 }
+        if !export_shader(mpm.g2p())? { return 1 }
+        let p = mpm.Plan.new()?
+        if !export_shader(p.seed())? { return 1 }
+        if !export_shader(p.grid())? { return 1 }
+        if !export_shader(p.g2p2g())? { return 1 }
+        let field = mpm.Field.sphere(p)?
+        if !export_shader(p.grid(.Some(field)), "sphere_")? { return 1 }
+        if !export_shader(p.g2p2g(.Some(field)), "sphere_")? { return 1 }
+        let tile = mpm.Plan.new(accumulation: .Tiled)?
+        if !export_shader(tile.g2p2g(), "tiled_")? { return 1 }
+        let subgroup = mpm.Plan.new(accumulation: .Subgroup)?
+        if !export_shader(subgroup.g2p2g(), "subgroup_", bnaga.CAP_SUBGROUP)? { return 1 }
+        let sorted = mpm.Plan.new(accumulation: .Tiled, rebin: 64)?
+        if !export_shader(sorted.seed(), "sorted_")? { return 1 }
+        if !export_shader(sorted.histogram())? { return 1 }
+        if !export_shader(sorted.allocate_bins())? { return 1 }
+        if !export_shader(sorted.permute())? { return 1 }
+        if !export_shader(sorted.g2p2g(), "sorted_")? { return 1 }
+        for material in [mpm.Material.Sand, mpm.Material.Snow] {
+            let prefix = if material is .Sand { "sand_" } else { "snow_" }
+            let direct = mpm.Plan.new(material: material)?
+            if !export_shader(direct.g2p2g(), prefix)? { return 1 }
+            let live = mpm.Plan.new(material: material, accumulation: .Subgroup, rebin: 32)?
+            if !export_shader(live.seed(), prefix)? { return 1 }
+            if !export_shader(live.grid(.Some(field)), prefix)? { return 1 }
+            if !export_shader(live.g2p2g(.Some(field)), "${prefix}sphere_", bnaga.CAP_SUBGROUP)? { return 1 }
+        }
+        let fp = mpm.Plan.new(accumulation: .Float)?
+        if !export_shader(fp.seed(), "float_", bnaga.CAP_SHADER_FLOAT32_ATOMIC)? { return 1 }
+        if !export_shader(fp.grid(), "float_")? { return 1 }
+        if !export_shader(fp.g2p2g(), "float_", bnaga.CAP_SHADER_FLOAT32_ATOMIC)? { return 1 }
+        0
+    }
+}

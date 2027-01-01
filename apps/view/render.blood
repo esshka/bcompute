@@ -1,0 +1,156 @@
+namespace viewer
+
+priv const DEPTH: bgpu_types.TextureFormat = .Depth32Float
+priv const QUAD: [f32; 16] = [
+    -1.0, -1.0, 0.0, 0.0,   1.0, -1.0, 0.0, 0.0,
+    -1.0,  1.0, 0.0, 0.0,   1.0,  1.0, 0.0, 0.0,
+]
+
+@derive(Copy) priv struct Draw {
+    pipeline: bgpu.RenderPipeline
+    camera: bgpu.BindGroup
+}
+
+@derive(Copy) priv struct Sprites {
+    shadow: Draw
+    beads: Draw
+}
+
+priv struct Renderer {
+    quad: bgpu.Buffer
+    uniforms: bgpu.Buffer
+    obstacle: Option<bgpu.Buffer>
+    floor: Draw
+    shadow: Draw
+    beads: Draw
+    sprites: Option<Sprites>
+}
+
+priv fn stage(d: bgpu.Device, move module: bnaga.Module) -> bgpu.ShaderModule
+    needs { bgpu.Gpu } fails { bgpu.Error } {
+    let label = module.entry_points[0].name.clone()
+    let scope = d.push_error_scope(.Validation)
+    let shader = d.create_shader_module_from_naga(label, move module)
+    if scope.pop(d) is .Some(e) {
+        d.drop(shader)
+        fail e
+    }
+    shader
+}
+
+priv fn make_draw(d: bgpu.Device, mut scope: bgpu.Scope, uniforms: bgpu.Buffer, layer: Layer,
+                  side: u32, format: bgpu_types.TextureFormat, sprite: bool = false) -> Draw
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let vs = stage(d, vertex(layer, side, sprite))?
+    defer d.drop(vs)
+    let module = match layer {
+        .Floor => ground(side)
+        .Shadow => shadow(side, sprite)
+        .Beads => beads(sprite)
+    }
+    let fs = stage(d, move module)?
+    defer d.drop(fs)
+    let corners = bgpu.vertex_attributes([(0, .Float32x4)])
+    let points = bgpu.vertex_attributes([(1, .Float32x4), (2, .Float32x4)])
+    let vertex = bgpu.VertexState { module: vs, buffers: [] }
+    if sprite {
+        vertex.buffers.push(.Some(.{ array_stride: mpm.PARTICLE_BYTES, attributes: points }))
+    } else {
+        vertex.buffers.push(.Some(.{ array_stride: 16, attributes: corners }))
+        if !(layer is .Floor) {
+            vertex.buffers.push(.Some(.{ array_stride: mpm.PARTICLE_BYTES, step_mode: .Instance, attributes: points }))
+        }
+    }
+    let target = bgpu_types.ColorTargetState { format }
+    if layer is .Shadow { target.blend = .Some(bgpu_types.BlendState.ALPHA_BLENDING) }
+    let depth = bgpu_types.DepthStencilState {
+        format: DEPTH, depth_compare: .Some(.LessEqual), depth_write_enabled: .Some(!(layer is .Shadow)),
+    }
+    let errors = d.push_error_scope(.Validation)
+    let pipeline = scope.keep(d.create_render_pipeline(vertex: vertex,
+        primitive: .{ topology: if sprite { .PointList } else { .TriangleStrip } }, depth_stencil: .Some(depth),
+        fragment: .Some(.{ module: fs, targets: [.Some(target)] })))
+    if errors.pop(d) is .Some(e) { fail e }
+    let layout = d.get_bind_group_layout(pipeline, 0)
+    defer d.drop(layout)
+    let camera = scope.keep(d.create_bind_group(layout: layout, entries: [.{ binding: 0, resource: uniforms.as_entire_binding() }]))
+    Draw { pipeline, camera }
+}
+
+priv fn renderer(d: bgpu.Device, mut scope: bgpu.Scope, plan: mpm.Plan, sphere: bool,
+                 format: bgpu_types.TextureFormat) -> Renderer
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let side = plan.options().side
+    let uniforms = scope.keep(d.create_buffer(size: 112, usage: bgpu_types.BufferUsages.UNIFORM | bgpu_types.BufferUsages.COPY_DST))
+    let vertices = bgpu_types.BufferUsages.VERTEX
+    let quad = scope.keep(d.create_buffer_init(contents: bgpu.bytes_of(QUAD), usage: vertices))
+    let obstacle: Option<bgpu.Buffer> = .None
+    if sphere {
+        let s = mpm.sphere_geometry(side)
+        let point = [s[0], s[1], s[2], 1.0, 0.0, 0.0, 0.0, s[3]]
+        obstacle = .Some(scope.keep(d.create_buffer_init(contents: bgpu.bytes_of(point), usage: vertices)))
+    }
+    let floor = make_draw(d, mut scope, uniforms, .Floor, side, format)?
+    let shadow = make_draw(d, mut scope, uniforms, .Shadow, side, format)?
+    let beads = make_draw(d, mut scope, uniforms, .Beads, side, format)?
+    // Keep large obstacles and portable backends on quads. A point
+    // primitive needs one transformed vertex per particle on Metal.
+    let sprites: Option<Sprites> = if d.adapter_info().backend is .Metal && plan.options().particles >= 16384 {
+        let a = make_draw(d, mut scope, uniforms, .Shadow, side, format, true)?
+        let b = make_draw(d, mut scope, uniforms, .Beads, side, format, true)?
+        .Some(Sprites { shadow: a, beads: b })
+    } else { .None }
+    Renderer { quad, uniforms, obstacle, floor, shadow, beads, sprites }
+}
+
+priv fn depth_target(d: bgpu.Device, width: u32, height: u32) -> bgpu.TextureView needs { bgpu.Gpu, std.Log } {
+    let texture = d.create_texture(size: .{ width, height }, format: DEPTH, usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT)
+    let view_ = d.create_view(texture)
+    d.drop(texture)
+    view_
+}
+
+priv fn select_draw(mut pass: bgpu.RenderPass, draw: Draw) {
+    pass.set_pipeline(draw.pipeline)
+    pass.set_bind_group(0, draw.camera)
+}
+
+priv fn draw(r: Renderer, mut encoder: bgpu.CommandEncoder, target: bgpu.TextureView, depth: bgpu.TextureView,
+             solver: mpm.gpu.Solver, controls: Option<Picker>,
+             timestamps: Option<bgpu.PassTimestampWrites> = .None) needs { bgpu.Gpu, std.Log } {
+    let clear = bgpu_types.Color { r: 0.004, g: 0.008, b: 0.018, a: 1.0 }
+    let pass = encoder.begin_render_pass(
+        timestamp_writes: timestamps,
+        color_attachments: [.Some(.{ view: target, ops: .{ load: .Clear(clear) } })],
+        depth_stencil_attachment: .Some(.{ view: depth, depth_ops: .Some(.{ load: .Clear(1.0), store: .Discard }) }),
+    )
+    pass.set_vertex_buffer(0, r.quad)
+    select_draw(mut pass, r.floor)
+    pass.draw(0..4)
+    let count = solver.plan().options().particles.to_u64()
+    for layer in [Layer.Shadow, Layer.Beads] {
+        let stage = if layer is .Shadow { r.shadow } else { r.beads }
+        if r.sprites is .Some(s) {
+            let dots = if layer is .Shadow { s.shadow } else { s.beads }
+            select_draw(mut pass, dots)
+            pass.set_vertex_buffer(0, solver.particle_buffer())
+            pass.draw(0..count)
+        } else {
+            select_draw(mut pass, stage)
+            pass.set_vertex_buffer(1, solver.particle_buffer())
+            pass.draw(0..4, 0..count)
+        }
+        if r.obstacle is .Some(buffer) {
+            select_draw(mut pass, stage)
+            pass.set_vertex_buffer(0, r.quad)
+            pass.set_vertex_buffer(1, buffer)
+            pass.draw(0..4)
+        }
+    }
+    if controls is .Some(ui) {
+        pass.set_pipeline(ui.pipeline)
+        pass.set_vertex_buffer(0, ui.buffer)
+        pass.draw(0..ui.count)
+    }
+    pass.end(mut encoder)
+}

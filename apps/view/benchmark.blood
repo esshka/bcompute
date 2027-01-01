@@ -1,0 +1,87 @@
+namespace viewer
+
+// Same compute and draw calls as a live frame. Four ticks advance exactly
+// 1/60 s of simulation. Keep the host off the critical path until the end.
+priv fn render_frame(d: bgpu.Device, mut solver: mpm.gpu.Solver, r: Renderer,
+                     target: bgpu.TextureView, depth: bgpu.TextureView, ui: Picker,
+                     timer: Option<bcompute.gpu.Timestamps>, index: u32)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let compute: Option<bgpu.PassTimestampWrites> = .None
+    let render: Option<bgpu.PassTimestampWrites> = .None
+    if timer is .Some(c) {
+        compute = .Some(c.pair(2 * index))
+        render = .Some(c.pair(2 * index + 1))
+    }
+    let encoder = d.create_command_encoder()
+    let pass = encoder.begin_compute_pass(timestamp_writes: compute)
+    solver.record(mut pass, 4)
+    pass.end(mut encoder)
+    draw(r, mut encoder, target, depth, solver, .Some(ui), render)
+    let _ = bcompute.gpu.submit(d, move encoder)?
+}
+
+priv fn format_time(ms: f64) -> str { std.text.fmt_f64_fixed(ms, 3) }
+
+priv fn breakdown(d: bgpu.Device, timer: bcompute.gpu.Timestamps)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, std.sys.IoError } {
+    let ticks = timer.ticks(d)?
+    let ms = d.get_timestamp_period().to_f64() * 0.000001
+    let frames = ticks.len() / 4
+    let compute = 0.0f64
+    let render = 0.0f64
+    let intervals: Vec<f64> = Vec.with_capacity(frames)
+    let previous = 0u64
+    let under = 0u64
+    let elapsed = 0.0f64
+    for i in 0..frames {
+        let a = ticks[4*i]
+        let b = ticks[4*i+1]
+        let c = ticks[4*i+2]
+        let e = ticks[4*i+3]
+        if a >= b || c >= e || e <= a || e <= previous {
+            std.sys.Stdio.write_out("GPU timestamp pairs unavailable, use wall timing\n")?
+            return
+        }
+        let total = (e-a).to_f64() * ms
+        compute += (b-a).to_f64() * ms
+        render += (e-c).to_f64() * ms
+        elapsed += total
+        // Metal can overlap one frame's fragments with the next compute
+        // pass. Completion cadence and per-frame latency are distinct.
+        if i != 0 {
+            let interval = (e - previous).to_f64() * ms
+            intervals.push(interval)
+            if interval <= 1000.0 / 60.0 { under += 1 }
+        }
+        previous = e
+    }
+    let n = frames.to_f64()
+    std.sys.Stdio.write_out("GPU mean compute ${format_time(compute/n)} ms  render ${format_time(render/n)} ms  latency ${format_time(elapsed/n)} ms\n")?
+    if intervals.is_empty() { return }
+    intervals.sort()
+    let count = intervals.len()
+    let p50 = std.perf.stats.median_sorted(intervals)
+    let p95 = intervals[(count * 95 + 99) / 100 - 1]
+    std.sys.Stdio.write_out("GPU completion interval median ${format_time(p50)} ms  p95 ${format_time(p95)} ms  within 16.67 ms $under/$count\n")?
+}
+
+priv fn benchmark(a: Viewer, d: bgpu.Device, mut scope: bgpu.Scope, mut solver: mpm.gpu.Solver,
+                  r: Renderer, target: bgpu.TextureView, depth: bgpu.TextureView, ui: Picker)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let frames = if a.frames == 0 { 750u32 } else { a.frames }
+    let timer = bcompute.gpu.Timestamps.create(d, mut scope, 2 * frames)
+    for i in 0..2u32 { render_frame(d, mut solver, r, target, depth, ui, .None, i)? }
+    let material = solver.plan().options().material
+    solver.replay(material)?
+    preroll(mut solver, a.steps)?
+    bcompute.gpu.wait(d)?
+    let begin = std.perf.now_ns()
+    for index in 0..frames {
+        render_frame(d, mut solver, r, target, depth, ui, timer, index)?
+    }
+    bcompute.gpu.wait(d)?
+    let wall = (std.perf.now_ns() - begin).to_f64() * 0.000001 / frames.to_f64()
+    let rate = std.text.fmt_f64_fixed(1000.0 / wall, 2)
+    std.sys.Stdio.write_out("$frames offscreen frames  4 steps/frame  wall ${format_time(wall)} ms/frame  $rate frames/s\n")?
+    if timer is .Some(c) { breakdown(d, c)? }
+}

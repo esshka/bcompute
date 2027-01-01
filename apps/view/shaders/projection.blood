@@ -1,0 +1,164 @@
+namespace viewer
+
+@derive(Copy) priv enum Layer { Floor, Shadow, Beads }
+
+@derive(Copy) priv struct Projection {
+    right: bcompute.Vec4
+    up: bcompute.Vec4
+    eye: bcompute.Vec4
+    target: bcompute.Vec4
+}
+
+priv fn camera(mut k: bcompute.Kernel, data: bcompute.Read4) -> Projection {
+    let a = k.u(0)
+    let b = k.u(1)
+    let c = k.u(2)
+    let d = k.u(3)
+    Projection {
+        right: k.load4(data, a), up: k.load4(data, b),
+        eye: k.load4(data, c), target: k.load4(data, d),
+    }
+}
+
+priv fn axis(mut k: bcompute.Kernel, row: bcompute.Vec4, delta: bcompute.Vec3, offset: bcompute.F32) -> bcompute.F32 {
+    let normal = k.xyz(row)
+    let scale = k.w(row)
+    let value = k.dot(normal, delta)
+    let shifted = k.add(value, offset)
+    k.mul(shifted, scale)
+}
+
+priv fn project(mut k: bcompute.Kernel, p: Projection, pos: bcompute.Vec3,
+                ox: bcompute.F32, oy: bcompute.F32) -> (bcompute.Vec4, bcompute.F32) {
+    let zero = k.f(0.0)
+    let centre = k.xyz(p.target)
+    let delta = k.sub3(pos, centre)
+    let x = axis(mut k, p.right, delta, ox)
+    let y = axis(mut k, p.up, delta, oy)
+    let z = axis(mut k, p.eye, delta, zero)
+    let half = k.f(0.5)
+    let depth = k.sub(half, z)
+    let coords = k.vec3(x, y, depth)
+    let one = k.f(1.0)
+    (k.vec4(coords, one), depth)
+}
+
+priv fn rgb(mut k: bcompute.Kernel, r: f32, g: f32, b: f32) -> bcompute.Vec3 {
+    let red = k.f(r)
+    let green = k.f(g)
+    let blue = k.f(b)
+    k.vec3(red, green, blue)
+}
+
+priv fn times(mut k: bcompute.Kernel, x: bcompute.F32, factor: f32) -> bcompute.F32 {
+    let s = k.f(factor)
+    k.mul(x, s)
+}
+
+priv fn color(mut k: bcompute.Kernel, obstacle: bcompute.Flag, velocity: bcompute.Vec4,
+              data: bcompute.Read4, sprite: bool) -> (bcompute.Vec3, bcompute.F32) {
+    let speed = k.xyz(velocity)
+    let square = k.dot(speed, speed)
+    let t = times(mut k, square, 1.0 / 65.0)
+    let amount = k.clamp(t, 0.0, 1.0)
+    let base = k.u(4)
+    let delta = k.u(5)
+    let paint = k.load4(data, base)
+    let fast = k.load4(data, delta)
+    let slow = k.xyz(paint)
+    let difference = k.xyz(fast)
+    let tint = k.madd3(slow, difference, amount)
+    // The draw order is fixed even when the solver regroups its lanes.
+    // Use that stable ID so variations travel with the individual grains.
+    let instance = if sprite { k.vertex_index() } else { k.instance_index() }
+    let id = k.from_uint(instance)
+    let phase = times(mut k, id, 0.61803399)
+    let noise = k.fract(phase)
+    let half = k.f(0.5)
+    let centred = k.sub(noise, half)
+    let contrast = k.w(fast)
+    let variation = k.mul(centred, contrast)
+    let grain = k.madd3(tint, tint, variation)
+    let copper = rgb(mut k, 1.0, 0.32, 0.085)
+    let gloss = k.w(paint)
+    let one = k.f(1.0)
+    (k.choose3(obstacle, copper, grain), k.choose(obstacle, one, gloss))
+}
+
+priv fn vertex(layer: Layer, side: u32, sprite: bool) -> bnaga.Module {
+    let k = bcompute.Kernel.vertex("project")
+    let data = k.uniform4("camera", 7)
+    let p = camera(mut k, data)
+    let zero = k.f(0.0)
+    let uv = if sprite {
+        k.splat3(zero)
+    } else {
+        let corner = k.attribute4(0)
+        k.xyz(corner)
+    }
+    let u = k.element(uv, 0)
+    let v = k.element(uv, 1)
+    if layer is .Floor {
+        let c = k.f(0.5 * (side.to_f32() - 1.0))
+        let half = k.f(0.5 * (side.to_f32() - 3.0))
+        let y = k.f(0.65)
+        let centre = k.vec3(c, y, c)
+        let dir = k.vec3(u, zero, v)
+        let world = k.madd3(centre, dir, half)
+        let (clip, _) = project(mut k, p, world, zero, zero)
+        let a = k.vec4(world, half)
+        return k.finish_vertex(clip, [a])
+    }
+    let point = k.attribute4(1)
+    let speed = k.attribute4(2)
+    let world = k.xyz(point)
+    let r = k.w(speed)
+    let obstacle = k.positive(r)
+    let small = k.w(p.target)
+    let radius = if sprite { small } else { k.choose(obstacle, r, small) }
+    let settings = k.u(6)
+    let screen = k.load4(data, settings)
+    let basis = k.xyz(screen)
+    let diameter = k.element(basis, 0)
+    if layer is .Shadow {
+        let x = k.element(world, 0)
+        let z = k.element(world, 2)
+        let y = k.f(0.66)
+        let centre = k.vec3(x, y, z)
+        let dir = k.vec3(u, zero, v)
+        let scale = times(mut k, radius, 1.65)
+        let shadow = k.madd3(centre, dir, scale)
+        let (clip, _) = project(mut k, p, shadow, zero, zero)
+        let light = k.f(0.06)
+        if sprite {
+            // Invert the orthographic camera on the floor in the fragment
+            // stage to preserve foreshortening and clip to the floor bounds.
+            let inv = k.element(basis, 1)
+            let ca = k.element(basis, 2)
+            let sa = k.w(screen)
+            let dx = k.mul(ca, scale)
+            let dz = k.mul(sa, scale)
+            let axes = k.vec3(dx, dz, inv)
+            let local = k.vec4(axes, light)
+            let location = k.vec4(centre, zero)
+            let width = times(mut k, diameter, 1.65)
+            return k.finish_vertex(clip, [local, location], .Some(width))
+        }
+        let dark = k.f(0.85)
+        let opacity = k.choose(obstacle, dark, light)
+        let local = k.vec4(uv, opacity)
+        let location = k.vec4(shadow, zero)
+        return k.finish_vertex(clip, [local, location])
+    }
+    let ox = k.mul(u, radius)
+    let oy = k.mul(v, radius)
+    let (clip, depth) = project(mut k, p, world, ox, oy)
+    let scale = k.w(p.eye)
+    let size = k.mul(scale, radius)
+    let (pigment, gloss) = color(mut k, obstacle, speed, data, sprite)
+    let coords = k.vec3(u, v, gloss)
+    let local = k.vec4(coords, size)
+    let tint = k.vec4(pigment, depth)
+    let width: Option<bcompute.F32> = if sprite { .Some(diameter) } else { .None }
+    k.finish_vertex(clip, [local, tint], width)
+}

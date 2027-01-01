@@ -1,0 +1,17 @@
+Package {
+    name: "view"
+    src: "."
+    entry: "viewer.main"
+    deps: [
+        Dep { name: "mpm" }
+        Dep { name: "mpm_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bcompute" }
+        Dep { name: "bcompute_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bnaga" }
+        Dep { name: "bgpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu_types", caps: [.Env] }
+        Dep { name: "bgpu_window", caps: [.Env], allow_ffi: true }
+    ]
+    caps: [.Env, .Stdio, .Fs, .Clock]
+    ffi: Ffi {}
+}

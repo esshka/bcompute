@@ -1,0 +1,99 @@
+namespace viewer
+
+/// Offscreen frames follow the same render path as the live window. Only
+/// this explicit recording mode copies rendered pixels back to the host.
+priv fn capture(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.Gpu, std.Log }
+    fails { mpm.Invalid, bgpu.Error, std.sys.IoError } {
+    let instance = bgpu.Instance.from_env()
+    defer instance.close()
+    let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+    defer adapter.close()
+    let plan = make_plan(a, adapter)?
+    let features = mpm.gpu.required(plan.options().accumulation)
+    let stamp = bgpu_types.Features.TIMESTAMP_QUERY
+    if a.benchmark && adapter.features().contains(stamp) { features = features.union(stamp) }
+    let d = adapter.request_device(required_features: features)?
+    defer d.close()
+    d.keep_errors()
+    let solver = open_scene(d, plan, plan.drop_scene(a.lattice), a)?
+    defer solver.close()
+    let resources = bgpu.Scope.new()
+    defer resources.close(d)
+    let format: bgpu_types.TextureFormat = .Rgba8UnormSrgb
+    let r = renderer(d, mut resources, plan, !a.flat, format)?
+    let controls: Option<Picker> = if a.controls || a.benchmark { .Some(picker(d, mut resources, format)?) } else { .None }
+    // RGBA rows are already a multiple of 256 bytes.
+    let width = 1280u32
+    let height = 960u32
+    let size = bgpu_types.Extent3d { width, height }
+    let color = resources.keep(d.create_texture(size: size, format: format,
+        usage: bgpu_types.TextureUsages.RENDER_ATTACHMENT | bgpu_types.TextureUsages.COPY_SRC))
+    let target = resources.keep(d.create_view(color))
+    let depth = resources.keep(depth_target(d, width, height))
+    if a.benchmark {
+        let .Some(ui) = controls else { return assert false }
+        let overlay = ui
+        paint(mut overlay, d, width, height, plan.options().material)
+        upload(Camera {}, d, r, plan, width, height)
+        std.sys.Stdio.write_out("${adapter.get_info().name}  ${plan.options().material}  ${a.particles} particles  ${a.side}^3  ${width}x$height\n")?
+        benchmark(a, d, mut resources, mut solver, r, target, depth, overlay)?
+        return
+    }
+    let bytes = width.to_u64() * height.to_u64() * 4
+    let output = resources.keep(d.create_buffer(size: bytes, usage: bgpu_types.BufferUsages.COPY_DST | bgpu_types.BufferUsages.MAP_READ))
+    let frames = if a.stream { a.frames } else { 1u32 }
+    for index in 0..frames {
+        let age = if a.cycle == 0 { index } else { index % a.cycle }
+        if age == 0 {
+            if index != 0 {
+                let next = next_material(solver.plan().options().material)
+                solver.replay(next)?
+                preroll(mut solver, a.steps)?
+            }
+            if controls is .Some(old) {
+                let ui = old
+                paint(mut ui, d, width, height, solver.plan().options().material)
+                controls = .Some(ui)
+            }
+        }
+        let shot = Camera {}
+        if a.stream {
+            // Keep the spreading material framed during the overhead orbit.
+            let t = (a.steps.to_f32() + age.to_f32() * 8.0) * mpm.DT
+            let phase = std.f32.clamp((t * 32.0 / a.side.to_f32() - 0.65) / 2.8, 0.0, 1.0)
+            let ease = phase * phase * (3.0 - 2.0 * phase)
+            shot.yaw += t * 0.14
+            shot.pitch += 0.36 * ease
+            shot.focus -= 0.56 * ease
+        }
+        upload(shot, d, r, solver.plan(), width, height)
+        let encoder = d.create_command_encoder()
+        if age != 0 {
+            let pass = encoder.begin_compute_pass()
+            solver.record(mut pass, 8)
+            pass.end(mut encoder)
+        }
+        draw(r, mut encoder, target, depth, solver, controls)
+        encoder.copy_texture_to_buffer(color.as_image_copy(), .{ buffer: output, layout: .{ bytes_per_row: .Some(width * 4) } }, size)
+        let _ = bcompute.gpu.submit(d, move encoder)?
+        let rgba = d.read_buffer(output)?
+        let errors = d.take_errors()
+        if !errors.is_empty() { fail errors[0].clone() }
+        if a.snapshot is .Some(path) {
+            save_ppm(path, width, height, rgba)?
+        } else {
+            std.sys.Stdio.write_out(rgba)?
+        }
+    }
+}
+
+priv fn save_ppm(path: str, width: u32, height: u32, rgba: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ppm = std.bytes.Bytes.with_capacity(rgba.len())
+    ppm.push_str("P6\n$width $height\n255\n")
+    for i in 0..(rgba.len() / 4) {
+        ppm.push_byte(rgba[4 * i])
+        ppm.push_byte(rgba[4 * i + 1])
+        ppm.push_byte(rgba[4 * i + 2])
+    }
+    std.sys.Fs.write(path, ppm.into_vec())?
+}

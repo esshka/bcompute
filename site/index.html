@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bcompute — GPU physics in Blood</title>
+  <meta name="description" content="Compare a million particles of water, sand and snow in an MLS-MPM simulation built with typed GPU kernels in Blood.">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="player.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="mark.svg" alt="" width="26" height="26">bcompute</a>
+  <nav><a href="#results">Benchmarks</a><a href="../docs/integration.md">Docs</a><a href="../README.md">Source ↗</a></nav>
+</header>
+<main>
+  <section class="intro">
+    <p class="tag">MLS-MPM &nbsp; / &nbsp; 3D SIMULATION</p>
+    <h1>GPU physics in <a href="https://github.com/anomalyco/blood">Blood.</a></h1>
+    <p>Drop one million particles onto a sphere. See how water, sand and snow respond to the same impact.</p>
+    <a class="button" href="#start">Run locally ↓</a>
+    <a class="more" href="../docs/design.md">How it works ↗</a>
+  </section>
+  <figure>
+    <div class="labels"><span>Water</span><span>Sand</span><span>Snow</span></div>
+    <video controls playsinline muted loop preload="metadata" poster="materials.jpg" width="1920" height="464" aria-label="Side-by-side recording of water spreading, sand piling up and snow compacting around a sphere">
+      <source src="drop.mp4" type="video/mp4">
+      <source src="drop.webm" type="video/webm">
+    </video>
+    <figcaption hidden>
+      <button type="button" aria-label="Play recording">▶</button>
+      <input type="range" min="0" max="12.53" step="0.01" value="0" aria-label="Recording position in seconds">
+      <output>0.0 / 12.5 s</output>
+    </figcaption>
+  </figure>
+  <section id="results">
+    <div>
+      <p class="tag">APPLE M1 MAX &nbsp; / &nbsp; METAL</p>
+      <h2>One million particles</h2>
+      <p>Each particle interacts with 27 nodes on a 128³ grid. GPU times show the median of three 3,000-step runs. A separate test renders four substeps per frame at 1280 × 960 offscreen.</p>
+      <a href="../docs/benchmarks.md">Benchmark details ↗</a>
+    </div>
+    <table>
+      <thead><tr><th>Material</th><th>GPU / step</th><th>With rendering</th></tr></thead>
+      <tbody>
+        <tr><th>Water</th><td>2.302 ms</td><td>85.1 FPS</td></tr>
+        <tr><th>Sand</th><td>2.418 ms</td><td>83.4 FPS</td></tr>
+        <tr><th>Snow</th><td>2.363 ms</td><td>84.6 FPS</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section id="start">
+    <div>
+      <p class="tag">QUICK START</p>
+      <h2>Run the viewer</h2>
+      <p>Get the <a href="../README.md">source</a> and install <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.30">Blood 0.0.30</a> with a compatible Clang. On Apple silicon use Apple Clang 17+ or Clang 18+. Run from the repository root.</p>
+      <p>Press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to switch materials, <kbd>Space</kbd> to pause and <kbd>R</kbd> to replay.</p>
+    </div>
+    <pre><code><em># Build and run the million-particle scene</em>
+make all
+./build/viewer -n 1000000 --side 128
+
+<em># Export Metal and SPIR-V without a GPU</em>
+./build/export</code></pre>
+  </section>
+</main>
+<footer><a class="brand" href="./"><img src="mark.svg" width="22" height="22" alt="">bcompute</a><a href="../docs/materials.md">Material models ↗</a></footer>
+</body>
+</html>

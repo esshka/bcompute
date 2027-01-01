@@ -1,0 +1,1 @@
+Package { name: "demo", src: ".", deps: [Dep { name: "mpm" }, Dep { name: "bnaga" }], caps: [.Stdio, .Fs] }

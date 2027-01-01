@@ -1,0 +1,69 @@
+namespace viewer
+
+@derive(Copy) priv struct Camera {
+    yaw: f32 = 0.58
+    pitch: f32 = 0.40
+    zoom: f32 = 1.0
+    focus: f32 = 0.86
+    dragging: bool = false
+    last: Option<(f32, f32)> = .None
+    dirty: bool = true
+}
+
+priv fn rotate(mut c: Camera, dx: f32, dy: f32) {
+    c.yaw += dx
+    c.pitch = std.f32.clamp(c.pitch + dy, 0.05, 1.50)
+    c.dirty = true
+}
+
+priv fn adjust(mut c: Camera, event: bgpu_window.Event) {
+    match event {
+        .MouseButton { button: .Left, pressed } => {
+            c.dragging = pressed
+            c.last = .None
+        }
+        .MouseMoved { x, y } => {
+            if c.dragging {
+                if c.last is .Some(prev) { rotate(mut c, (prev.0 - x) * 0.006, (y - prev.1) * 0.006) }
+                c.last = .Some((x, y))
+            }
+        }
+        .Scrolled(dy) => {
+            c.zoom = std.f32.clamp(c.zoom * (dy * 0.08).exp(), 0.45, 3.5)
+            c.dirty = true
+        }
+        .Key { key: .Left, pressed: true } => rotate(mut c, -0.12, 0.0)
+        .Key { key: .Right, pressed: true } => rotate(mut c, 0.12, 0.0)
+        .Key { key: .Up, pressed: true } => rotate(mut c, 0.0, 0.08)
+        .Key { key: .Down, pressed: true } => rotate(mut c, 0.0, -0.08)
+        _ => ()
+    }
+}
+
+priv fn upload(c: Camera, d: bgpu.Device, r: Renderer, plan: mpm.Plan, width: u32, height: u32)
+    needs { bgpu.Gpu, std.Log } {
+    let n = plan.options().side.to_f32()
+    let middle = 0.5 * (n - 1.0)
+    let (sa, ca) = c.yaw.sin_cos()
+    let (se, ce) = c.pitch.sin_cos()
+    let scale = 1.47 * c.zoom * std.num.min(width, height).to_f32() / n
+    let nominal = 0.44 * (n - 3.0) / plan.options().particles.to_f32().cbrt()
+    let radius = std.f32.clamp(nominal * 0.53, n * 0.002, 0.65)
+    // Linear RGB base and speed tint. The two alpha lanes control gloss
+    // and grain-to-grain brightness variation respectively.
+    let paint: [f32; 8] = match plan.options().material {
+        .Water => [0.013, 0.22, 0.62, 1.0, 0.03, 0.54, 0.20, 0.0]
+        .Sand  => [0.68, 0.34, 0.075, 0.09, 0.31, 0.28, 0.13, 0.65]
+        .Snow  => [0.61, 0.78, 0.97, 0.32, 0.35, 0.20, 0.03, 0.12]
+    }
+    let rows: [f32; 28] = [
+        ca, 0.0, -sa, scale / width.to_f32(),
+        -se * sa, ce, -se * ca, scale / height.to_f32(),
+        ce * sa, se, ce * ca, 0.5 / n,
+        middle, middle * c.focus, middle, radius,
+        paint[0], paint[1], paint[2], paint[3],
+        paint[4], paint[5], paint[6], paint[7],
+        scale * radius, 1.0 / se, ca, sa,
+    ]
+    d.write_buffer(r.uniforms, 0, bgpu.bytes_of(rows))
+}

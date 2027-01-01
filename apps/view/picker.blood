@@ -1,0 +1,167 @@
+namespace viewer
+
+// Geometry and mouse events use the same top-left pixel coordinates,
+// including the backing scale of a Retina display.
+priv const LABELS: [mpm.Material; 3] = [.Water, .Sand, .Snow]
+priv const BUTTON: f32 = 108.0
+priv const LEFT: f32 = 22.0
+priv const TOP: f32 = 22.0
+priv const HEIGHT: f32 = 40.0
+priv const PICKER_BYTES: u64 = 65536
+
+@derive(Copy) priv struct Picker {
+    pipeline: bgpu.RenderPipeline
+    buffer: bgpu.Buffer
+    count: u64 = 0
+}
+
+priv fn next_material(m: mpm.Material) -> mpm.Material {
+    match m { .Water => .Sand, .Sand => .Snow, .Snow => .Water }
+}
+
+priv fn picker_scale(w: u32, h: u32) -> f32 {
+    let scale = std.num.min(w, h).to_f32() / 864.0
+    let fit = w.to_f32() / (2.0 * LEFT + 3.0 * BUTTON)
+    std.f32.min(fit, std.f32.max(0.85, scale))
+}
+
+priv fn hit_button(w: u32, h: u32, x: f32, y: f32) -> Option<mpm.Material> {
+    if w == 0 || h == 0 { return .None }
+    let scale = picker_scale(w, h)
+    let u = (x / scale - LEFT) / BUTTON
+    let v = y / scale - TOP
+    if u >= 0.0 && u < 3.0 && v >= 0.0 && v <= HEIGHT {
+        return .Some(LABELS[u.to_u64()])
+    }
+    .None
+}
+
+priv fn picker(d: bgpu.Device, mut scope: bgpu.Scope, format: bgpu_types.TextureFormat) -> Picker
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let vs = stage(d, picker_vertex())?
+    defer d.drop(vs)
+    let fs = stage(d, picker_fragment())?
+    defer d.drop(fs)
+    let attributes = bgpu.vertex_attributes([(0, .Float32x4), (1, .Float32x4), (2, .Float32x4)])
+    let vertex = bgpu.VertexState { module: vs, buffers: [.Some(.{ array_stride: 48, attributes })] }
+    let target = bgpu_types.ColorTargetState { format, blend: .Some(bgpu_types.BlendState.ALPHA_BLENDING) }
+    let depth = bgpu_types.DepthStencilState { format: DEPTH, depth_compare: .Some(.Always), depth_write_enabled: .Some(false) }
+    let errors = d.push_error_scope(.Validation)
+    let pipeline = scope.keep(d.create_render_pipeline(vertex: vertex, depth_stencil: .Some(depth),
+        fragment: .Some(.{ module: fs, targets: [.Some(target)] })))
+    if errors.pop(d) is .Some(e) { fail e }
+    let buffer = scope.keep(d.create_buffer(size: PICKER_BYTES,
+        usage: bgpu_types.BufferUsages.VERTEX | bgpu_types.BufferUsages.COPY_DST))
+    Picker { pipeline, buffer }
+}
+
+priv struct Mesh {
+    sx: f32
+    sy: f32
+    scale: f32
+    vertices: Vec<f32> = []
+}
+
+// Rounded rectangles also serve as round-ended line segments. A one-pixel
+// fringe around each shape lets the fragment stage smooth its boundary.
+priv fn shape(mut m: Mesh, x: f32, y: f32, hx: f32, hy: f32, r: f32,
+              ux: f32, uy: f32, ink: [f32; 3]) {
+    let pad = 1.0 / m.scale
+    for i in [0u32, 1, 2, 2, 1, 3] {
+        let u = if i % 2 == 0 { -hx - pad } else { hx + pad }
+        let v = if i < 2 { -hy - pad } else { hy + pad }
+        let px = (x + ux * u - uy * v) * m.sx - 1.0
+        let py = 1.0 - (y + uy * u + ux * v) * m.sy
+        for f in [px, py, 0.0, 1.0, u * m.scale, v * m.scale, (hx - r) * m.scale, (hy - r) * m.scale,
+                  ink[0], ink[1], ink[2], r * m.scale] {
+            m.vertices.push(f)
+        }
+    }
+}
+
+// Small monoline alphabet for the selector. Pairs are (x,y) in a
+// 9x9 design grid. Spaces lift the pen between strokes.
+priv fn strokes(c: u8) -> str {
+    match c {
+        '1' => "123038 1858"
+        '2' => "02112040516263540868"
+        '3' => "01105061635434 546567581807"
+        'W' => "0028446880"
+        'A' => "083068 1555"
+        'T' => "0060 3038"
+        'E' => "60000868 0454"
+        'R' => "08005061635404 3468"
+        'S' => "615010010314546567581807"
+        'N' => "08006860"
+        'D' => "080040516266574808"
+        'O' => "105061675818070110"
+        _ => ""
+    }
+}
+
+priv fn lettering(mut m: Mesh, text: str, left: f32, cy: f32, size: f32, ink: [f32; 3]) {
+    let pen = left
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let path = strokes(c)
+        let j = 0u64
+        let down = false
+        let ax = 0.0f32
+        let ay = 0.0f32
+        while j < path.len() {
+            if path.byte(j) == ' ' {
+                down = false
+                j += 1
+                continue
+            }
+            let x = pen + (path.byte(j) - '0').to_f32() * size
+            let y = cy + ((path.byte(j+1) - '0').to_f32() - 4.0) * size
+            if down {
+                let dx = x - ax
+                let dy = y - ay
+                let len = dx.hypot(dy)
+                let r = size * 0.65
+                shape(mut m, (x + ax) * 0.5, (y + ay) * 0.5, len * 0.5 + r, r, r, dx / len, dy / len, ink)
+            }
+            ax = x
+            ay = y
+            down = true
+            j += 2
+        }
+        pen += (if c == 'W' { 11.0f32 } else { 9.0f32 }) * size
+    }
+}
+
+// One small vertex upload on resize or selection, one draw per frame.
+priv fn paint(mut p: Picker, d: bgpu.Device, w: u32, h: u32, active: mpm.Material) needs { bgpu.Gpu, std.Log } {
+    if w == 0 || h == 0 { return }
+    let scale = picker_scale(w, h)
+    let m = Mesh { sx: 2.0 * scale / w.to_f32(), sy: 2.0 * scale / h.to_f32(), scale }
+    let cy = TOP + HEIGHT * 0.5
+    let mid = LEFT + BUTTON * 1.5
+    let dark = [0.008f32, 0.016, 0.033]
+    shape(mut m, mid, cy, BUTTON * 1.5 + 5.0, 25.0, 13.0, 1.0, 0.0, [0.055, 0.091, 0.142])
+    shape(mut m, mid, cy, BUTTON * 1.5 + 4.0, 24.0, 12.0, 1.0, 0.0, dark)
+    for i in 0..3u64 {
+        let material = LABELS[i]
+        let selected = material == active
+        let x = LEFT + BUTTON * i.to_f32()
+        let tint: [f32; 3] = match material {
+            .Water => [0.065, 0.72, 0.98]
+            .Sand => [0.99, 0.58, 0.17]
+            .Snow => [0.78, 0.88, 1.0]
+        }
+        let key: [f32; 3] = if selected { dark } else { [0.034, 0.059, 0.095] }
+        let ink: [f32; 3] = if selected { dark } else { [0.54, 0.66, 0.84] }
+        if selected { shape(mut m, x + BUTTON * 0.5, cy, BUTTON * 0.5, 20.0, 9.0, 1.0, 0.0, tint) }
+        shape(mut m, x + 21.0, cy, 11.0, 11.0, 5.0, 1.0, 0.0, key)
+        let number = match material { .Water => "1", .Sand => "2", .Snow => "3" }
+        let name = match material { .Water => "WATER", .Sand => "SAND", .Snow => "SNOW" }
+        lettering(mut m, number, x + 17.4, cy, 1.2, tint)
+        lettering(mut m, name, x + (if material is .Water { 40.0f32 } else { 45.0f32 }), cy, 1.25, ink)
+    }
+    let bytes = bgpu.bytes_of(m.vertices)
+    assert bytes.len() <= PICKER_BYTES
+    d.write_buffer(p.buffer, 0, bytes)
+    p.count = m.vertices.len() / 12
+}

@@ -1,0 +1,14 @@
+Package {
+    name: "sim"
+    src: "."
+    entry: "sim.main"
+    deps: [
+        Dep { name: "mpm" }
+        Dep { name: "mpm_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bcompute_gpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu", caps: [.Env], allow_ffi: true }
+        Dep { name: "bgpu_types", caps: [.Env] }
+    ]
+    caps: [.Env, .Stdio, .Fs]
+    ffi: Ffi {}
+}

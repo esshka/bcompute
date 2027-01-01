@@ -1,0 +1,93 @@
+namespace sim
+
+// Query resolution, mapping and reading happen outside of the wall timer.
+priv fn gpu_time(c: bcompute.gpu.Timestamps, d: bgpu.Device, prefix_batches: u32) -> Option<(f64, f64)>
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let ticks = c.ticks(d)?
+    let elapsed = 0.0f64
+    let prefix = 0.0f64
+    for i in 0..(ticks.len() / 2) {
+        let start = ticks[2 * i]
+        let end = ticks[2 * i + 1]
+        if end <= start { return .None }
+        elapsed += (end - start).to_f64()
+        if i + 1 == prefix_batches.to_u64() { prefix = elapsed }
+    }
+    let period = d.get_timestamp_period().to_f64()
+    .Some((elapsed * period, prefix * period))
+}
+
+priv fn timed_run(d: bgpu.Device, mut solver: mpm.gpu.Solver, a: Sim, timer: Option<bcompute.gpu.Timestamps>) -> f64
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let left = a.steps
+    let query = 0u32
+    let start = std.perf.now_ns()
+    while left > 0 {
+        let n = std.num.min(left, a.batch)
+        let encoder = d.create_command_encoder()
+        let timestamps: Option<bgpu.PassTimestampWrites> = .None
+        if timer is .Some(c) { timestamps = .Some(c.pair(query)) }
+        let pass = encoder.begin_compute_pass(timestamp_writes: timestamps)
+        solver.record(mut pass, n)
+        pass.end(mut encoder)
+        let _ = bcompute.gpu.submit(d, move encoder)?
+        query += 1
+        left -= n
+    }
+    bcompute.gpu.wait(d)?
+    (std.perf.now_ns() - start).to_f64()
+}
+
+priv fn ms(value: f64) -> str { std.text.fmt_f64_fixed(value * 0.000001, 5) }
+
+priv fn measure(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Particle], a: Sim)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let scope = bgpu.Scope.new()
+    defer scope.close(d)
+    let timer = bcompute.gpu.Timestamps.create(d, mut scope, (a.steps + a.batch - 1) / a.batch)
+    let wall: Vec<f64> = []
+    let gpu: Vec<f64> = []
+    // Separate full batches before the first scheduled rebin. During the
+    // initial drop the three trajectories and memory access patterns are
+    // still close. After impact the shape itself affects the cost.
+    let early: Vec<f64> = []
+    let late: Vec<f64> = []
+    let batches = solver.plan().options().rebin_delay / a.batch
+    let prefix = batches * a.batch
+    solver.advance(a.warmup)?
+    for run in 0..a.repeat {
+        if a.warmup != 0 || run != 0 { solver.reset(initial)? }
+        bcompute.gpu.wait(d)?
+        let elapsed = timed_run(d, mut solver, a, timer)?
+        wall.push(elapsed / a.steps.to_f64())
+        if timer is .Some(c) {
+            let measured = gpu_time(c, d, batches)?
+            if measured is .Some(ns) {
+                gpu.push(ns.0 / a.steps.to_f64())
+                if prefix > 0 && prefix < a.steps {
+                    early.push(ns.1 / prefix.to_f64())
+                    late.push((ns.0 - ns.1) / (a.steps - prefix).to_f64())
+                }
+            }
+        }
+    }
+    wall.sort()
+    let latency = std.perf.stats.median_sorted(wall)
+    let rate = std.text.fmt_f64_fixed(a.particles.to_f64() * 1000.0 / latency, 2)
+    std.sys.Stdio.write_out("${a.repeat} x ${a.steps} steps  batch ${a.batch}  warmup ${a.warmup}\n")?
+    std.sys.Stdio.write_out("wall median ${ms(latency)} ms/step  ${ms(4.0 * latency)} ms/4 steps  $rate M particles/s\n")?
+    if gpu.len() == wall.len() {
+        gpu.sort()
+        let time = std.perf.stats.median_sorted(gpu)
+        std.sys.Stdio.write_out("GPU median  ${ms(time)} ms/step  ${ms(4.0 * time)} ms/4 steps\n")?
+        if !early.is_empty() {
+            early.sort()
+            late.sort()
+            let first = ms(std.perf.stats.median_sorted(early))
+            let rest = ms(std.perf.stats.median_sorted(late))
+            std.sys.Stdio.write_out("GPU median  first $prefix steps $first ms/step  remaining ${a.steps - prefix} steps $rest ms/step\n")?
+        }
+    } else {
+        std.sys.Stdio.write_out("GPU timestamps unavailable\n")?
+    }
+}

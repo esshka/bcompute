@@ -1,0 +1,59 @@
+namespace sim
+
+priv fn mean_height(state: [mpm.Particle]) -> f64 {
+    let y = 0.0f64
+    for p in state { y += p.y.to_f64() }
+    y / state.len().to_f64()
+}
+
+// Readback and diagnostics are always outside the timed passes.
+priv fn plastic_summary(material: mpm.Material, state: [mpm.PlasticState])
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let flow = 0.0f64
+    let volume = 0.0f64
+    let changed = 0u64
+    let compacted = 0u64
+    let loosened = 0u64
+    for p in state {
+        flow += p.flow.to_f64()
+        volume += p.log_plastic.to_f64().exp()
+        if p.flow > 0.01 { changed += 1 }
+        if p.log_plastic < 0.99f32.ln() { compacted += 1 }
+        if p.log_plastic > 1.01f32.ln() { loosened += 1 }
+    }
+    let n = state.len().to_f64()
+    let avg = std.text.fmt_f64_fixed(flow / n, 6)
+    let ratio = std.text.fmt_f64_fixed(volume / n, 6)
+    let name = if material is .Snow { "Jp" } else { "gap ratio" }
+    std.sys.Stdio.write_out("mean plastic flow $avg  flow > 0.01 in $changed particles  mean $name $ratio\n")?
+    if material is .Snow {
+        std.sys.Stdio.write_out("packed (Jp < 0.99) $compacted  dilated (Jp > 1.01) $loosened\n")?
+    }
+}
+
+priv fn summary(start: [mpm.Particle], end: [mpm.Particle]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let volume = 0.0f64
+    let max_speed = 0.0f32
+    let clipped = 0u64
+    for p in end {
+        volume += p.volume.to_f64()
+        max_speed = std.f32.max(max_speed, p.vx * p.vx + p.vy * p.vy + p.vz * p.vz)
+        if p.volume == 0.5 || p.volume == 1.5 { clipped += 1 }
+    }
+    let before = std.text.fmt_f64_fixed(mean_height(start), 4)
+    let after = std.text.fmt_f64_fixed(mean_height(end), 4)
+    let mean = std.text.fmt_f64_fixed(volume / end.len().to_f64(), 6)
+    let speed = std.text.fmt_f32_fixed(max_speed.sqrt(), 4)
+    std.sys.Stdio.write_out("mean y $before -> $after  mean J $mean  J at limit $clipped  max |v| $speed\n")?
+}
+
+priv fn save_ply(path: str, state: [mpm.Particle]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.with_capacity(256 + state.len() * 28)
+    bytes.push_str("ply\nformat binary_little_endian 1.0\nelement vertex ${state.len()}\n")
+    for field in ["x", "y", "z", "J", "vx", "vy", "vz"] { bytes.push_str("property float $field\n") }
+    bytes.push_str("end_header\n")
+    for p in state {
+        for v in [p.x, p.y, p.z, p.volume, p.vx, p.vy, p.vz] { bytes.push_u32_le(v.to_bits()) }
+    }
+    std.sys.Fs.write(path, bytes.into_vec())?
+}

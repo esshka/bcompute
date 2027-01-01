@@ -1,0 +1,38 @@
+namespace viewer
+
+priv fn picker_vertex() -> bnaga.Module {
+    let k = bcompute.Kernel.vertex("picker_vertex")
+    let clip = k.attribute4(0)
+    let local = k.attribute4(1)
+    let ink = k.attribute4(2)
+    k.finish_vertex(clip, [local, ink])
+}
+
+priv fn picker_fragment() -> bnaga.Module {
+    let k = bcompute.Kernel.fragment("picker_fragment")
+    let local = k.attribute4(0)
+    let ink = k.attribute4(1)
+    let uv = k.xyz(local)
+    let x = k.element(uv, 0)
+    let y = k.element(uv, 1)
+    let hx = k.element(uv, 2)
+    let hy = k.w(local)
+    let ax = k.abs(x)
+    let ay = k.abs(y)
+    let u = k.sub(ax, hx)
+    let v = k.sub(ay, hy)
+    let dx = k.clamp(u, 0.0, 65536.0)
+    let dy = k.clamp(v, 0.0, 65536.0)
+    let xx = k.mul(dx, dx)
+    let yy = k.mul(dy, dy)
+    let squared = k.add(xx, yy)
+    let distance = k.sqrt(squared)
+    let r = k.w(ink)
+    let half = k.f(0.5)
+    let limit = k.add(r, half)
+    let edge = k.sub(limit, distance)
+    let alpha = k.clamp(edge, 0.0, 1.0)
+    let color = k.xyz(ink)
+    let rgba = k.vec4(color, alpha)
+    k.finish_fragment(rgba)
+}

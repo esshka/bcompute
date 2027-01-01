@@ -1,0 +1,121 @@
+namespace sim
+
+/// Run a 3D MLS-MPM drop on the GPU and report the cost per substep.
+@derive(cli.Command)
+pub struct Sim {
+    @cli.Command(short: "n", default: "16384", help: "Number of particles (1..1048576)")
+    pub particles: u32
+    @cli.Command(default: "32", help: "Nodes per axis (8..160)")
+    pub side: u32
+    @cli.Command(default: "32", help: "Particle workgroup size (32, 64, 128 or 256)")
+    pub lanes: u32
+    @cli.Command(default: "4", help: "Tile cells per axis before the halo (2..6)")
+    pub tile: u32
+    @cli.Command(help: "Regroup every N substeps, 0 disables it (auto mode can schedule it at contact)")
+    pub rebin: Option<u32>
+    @cli.Command(default: "auto", help: "Accumulator: auto, float, fixed, tiled or subgroup")
+    pub mode: str
+    @cli.Command(default: "water", help: "Material: water, sand or snow")
+    pub material: str
+    @cli.Command(default: "240", help: "Substeps at 1/240 s per run (1..4096)")
+    pub steps: u32
+    @cli.Command(default: "32", help: "Substeps per command buffer (1..256)")
+    pub batch: u32
+    @cli.Command(default: "8", help: "Untimed substeps before resetting the scene (0..256)")
+    pub warmup: u32
+    @cli.Command(default: "1", help: "Runs from the same initial state (1..101)")
+    pub repeat: u32
+    @cli.Command(help: "Place a static sparse SDF sphere below the block")
+    pub sphere: bool
+    @cli.Command(help: "Use the original regular lattice instead of stratified samples")
+    pub lattice: bool
+    @cli.Command(help: "Output path for the final binary PLY point cloud")
+    pub dump: Option<str>
+}
+
+priv fn options(a: Sim) -> mpm.Options fails { mpm.Invalid } {
+    if a.steps < 1 || a.steps > 4096 { fail mpm.Invalid { message: "steps must be in 1..4096" } }
+    if a.batch < 1 || a.batch > 256 { fail mpm.Invalid { message: "batch must be in 1..256" } }
+    if a.repeat < 1 || a.repeat > 101 { fail mpm.Invalid { message: "repeat must be in 1..101" } }
+    if a.warmup > 256 { fail mpm.Invalid { message: "warmup must be in 0..256" } }
+    let accumulation: mpm.Accumulation = match a.mode {
+        "fixed" | "auto" => .Fixed
+        "float" => .Float
+        "tiled" => .Tiled
+        "subgroup" => .Subgroup
+        _ => fail mpm.Invalid { message: "mode must be auto, float, fixed, tiled or subgroup" }
+    }
+    let material = mpm.Material.parse(a.material)?
+    let opt = mpm.Options { side: a.side, particles: a.particles, lanes: a.lanes, tile: a.tile,
+                            rebin: a.rebin ?? 0, accumulation, material }
+    let _ = mpm.Plan.new(opt)?
+    opt
+}
+
+priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, std.sys.Env }
+    fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let opt = options(a)?
+    let instance = bgpu.Instance.from_env()
+    defer instance.close()
+    let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+    defer adapter.close()
+    let available = adapter.features()
+    if a.mode == "auto" { opt.accumulation = mpm.gpu.preferred(adapter) }
+    let features = mpm.gpu.required(opt.accumulation)
+    if !available.contains(features) {
+        fail bgpu.Error { kind: .Unavailable, message: "${a.mode} unavailable, use --mode fixed" }
+    }
+    let stamp = bgpu_types.Features.TIMESTAMP_QUERY
+    if available.contains(stamp) { features = features.union(stamp) }
+    let device = adapter.request_device(required_features: features)?
+    defer device.close()
+    device.keep_errors()
+    let info = adapter.get_info()
+    let plan = mpm.Plan.new(opt)?
+    if a.mode == "auto" && a.rebin.is_none() {
+        plan = plan.tune_drop(a.sphere, a.steps)
+    }
+    let scene = plan.drop_scene(a.lattice)
+    let field: Option<mpm.Field> = if a.sphere { .Some(mpm.Field.sphere(plan)?) } else { .None }
+    let sdf: Option<view mpm.Field> = if field is .Some(v) { .Some(v) } else { .None }
+    let blocks = if sdf is .Some(f) { f.blocks() } else { 0u32 }
+    let format = if opt.accumulation is .Float { "fp32" } else { "i32 / ${plan.scale()}" }
+    std.sys.Stdio.write_out("${info.name}  ${info.backend}  ${opt.material}\n")?
+    let tile = if opt.accumulation.local() { "  tile ${opt.tile}^3" } else { "" }
+    let schedule = plan.options()
+    if schedule.rebin != 0 {
+        let first = std.num.max(schedule.rebin, schedule.rebin_delay)
+        tile.push("  rebin ${schedule.rebin} after $first")
+    }
+    std.sys.Stdio.write_out("${opt.accumulation} ($format)  ${a.particles} particles  ${a.side}^3 nodes  ${a.lanes} lanes$tile  $blocks SDF bricks\n")?
+    let solver = mpm.gpu.Solver.open(device, plan, scene, sdf)?
+    defer solver.close()
+    measure(device, mut solver, scene, a)?
+    let final_state = solver.snapshot()?
+    summary(scene, final_state)?
+    if !(opt.material is .Water) { plastic_summary(opt.material, solver.plastic_state()?)? }
+    if a.dump is .Some(path) { save_ply(path, final_state)? }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let args = try { cli.parse<Sim>(std.os.args())? } catch { usage => return cli.report(usage) }
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        try {
+            simulate(args)?
+            0
+        } catch {
+            mpm.Invalid { message } => {
+                std.sys.Stdio.eprintln("sim: $message")
+                2
+            }
+            bgpu.Error { kind, message, .. } => {
+                std.sys.Stdio.eprintln("sim: $kind $message")
+                1
+            }
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("sim: cannot write output")
+                1
+            }
+        }
+    } }
+}
