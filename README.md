@@ -187,7 +187,7 @@ Package {
 | [export](apps/export) · [sim](apps/sim) · [view](apps/view) | Offline export, headless benchmarks, PLY output, viewer and capture |
 | [vendor](vendor/README.md) | Pinned bgpu and bnaga sources, licenses and local patch |
 
-[Write a kernel or embed the solver](docs/integration.md) · [Read the GPU design](docs/design.md) · [Explore material equations](docs/materials.md)
+[Write a kernel or embed the solver](docs/integration.md) · [Read the GPU design](docs/design.md) · [Explore material equations](docs/materials.md) · [Make a release](docs/releasing.md)
 
 ## Verification and limits
 
