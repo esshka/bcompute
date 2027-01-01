@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://esshka.github.io/bcompute/"><strong>Live page</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/integration.md">Kernel API</a> ·
   <a href="docs/materials.md">Materials</a> ·
@@ -151,4 +152,4 @@ The MPM grid is dense and the static obstacle field is sparse. Relative volume i
 
 ## GitHub Pages
 
-Open [site/index.html](site/index.html) locally to preview the landing page. To publish, select **GitHub Actions** under **Settings → Pages** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Changes to `site/` or the workflow on `main` trigger subsequent deployments. Only the contents of `site/` are published.
+Open the [live page](https://esshka.github.io/bcompute/) or preview [site/index.html](site/index.html) locally. To publish, select **GitHub Actions** under **Settings → Pages** and run [Deploy GitHub Pages](.github/workflows/pages.yml) on `main`. Changes to `site/` or the workflow on `main` trigger subsequent deployments. Only the contents of `site/` are published.
