@@ -60,9 +60,25 @@ These analytic bounds include margin for typical f32 error. Integer contribution
 - `tiled` uses the first particle to anchor a 4³ block of possible stencil bases. Two extra nodes per axis bring local storage to 6³ × 16 = 3,456 bytes plus 16 for the origin. Lanes clear 864 integers in parallel and share the origin publication barrier. Outliers write globally. After a barrier the group flushes only nonzero nodes. When all 32 particles fit, at most 864 global additions replace 3,456. Local atomics, initialization, branching and barriers still cost time. Gains depend on density and tile coverage.
 - `subgroup` takes componentwise minima of base coordinates in the hardware subgroup containing lane zero. That lane publishes the origin through shared memory. Subgroup width may differ from group size. Outliers write directly.
 
+- `packed` is a variant of `subgroup` for GPUs where shared-memory atomics and grid sweeps dominate. See the next section.
+
 A partial final group uses safe padding in the solver buffer. Inactive lanes contribute no mass and reach both barriers. Live coordinates stay in [1, side−2], keeping all three neighbors per axis in bounds.
 
+## Packed transfers
+
+`packed` evaluates the same expressions as `tiled` and adds the same integers, so both give identical grids. Five changes affect speed only.
+
+1. **Skipped blocks.** Transfers mark each 4³ node block they can touch. The grid pass updates marked blocks, zeroes a block once after its last use and skips the rest. Both grid buffers therefore equal those of a dense pass. External grid passes should leave nodes without mass alone.
+2. **Two sums per atomic.** A tile copy collects lanes / copies particles. With the bound from the integer transfer, S Bmax + 14 per particle, each sum stays below 2¹⁵ for 16 lanes at S = 256. Two copies then hold all four components in the memory of one plain tile, with half the atomics. The sum high · 2¹⁶ + low is decoded by rounding at the field boundary, which undoes borrows from negative low fields. S = 512 uses four copies. Finer scales, hence smaller scenes, keep one word per component.
+3. **Flush by words.** Adjacent lanes add adjacent words of the grid, so one instruction covers whole cache lines.
+4. **Elected origin.** The tile starts from an actual particle and extends towards neighbors within reach. A minimum over all lanes can land between two clusters and fit neither.
+5. **Hilbert bins and moved records.** Bins hold single cells in Hilbert order within each 4³ parent. The curve leaves a parent next to the entry of the following one. With 2³ bins 43% of the groups contained at least one particle outside the tile after 32 steps in a mixed scene, with the curve 7 to 10%. One such particle costs its whole group 108 global additions. After binning, two passes sort the particle records themselves through spare buffers.
+
+Records carry −(ID + 1) in their last float. Snapshots, plastic state and the viewer use it to recover the original order.
+
 ## Rebinning with stable particle IDs
+
+This section describes `tiled` and `subgroup`.
 
 Deformation can separate particles stored next to each other. A single index array reunites nearby particles in workgroups through three GPU passes.
 

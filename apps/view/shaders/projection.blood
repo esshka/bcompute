@@ -68,10 +68,17 @@ priv fn color(mut k: bcompute.Kernel, obstacle: bcompute.Flag, velocity: bcomput
     let slow = k.xyz(paint)
     let difference = k.xyz(fast)
     let tint = k.madd3(slow, difference, amount)
-    // The draw order is fixed even when the solver regroups its lanes.
-    // Use that stable ID so variations travel with the individual grains.
+    // Variations travel with the individual grains. Solvers that reorder
+    // records store -(ID + 1) next to the velocity, others keep the index.
     let instance = if sprite { k.vertex_index() } else { k.instance_index() }
-    let id = k.from_uint(instance)
+    let index = k.from_uint(instance)
+    let tag = k.w(velocity)
+    let none = k.f(0.0)
+    let moved = k.greater(none, tag)
+    let unit = k.f(1.0)
+    let next = k.add(tag, unit)
+    let stored = k.sub(none, next)
+    let id = k.choose(moved, stored, index)
     let phase = times(mut k, id, 0.61803399)
     let noise = k.fract(phase)
     let half = k.f(0.5)

@@ -42,7 +42,7 @@ The viewer opens with 16,384 particles on a 32³ grid. To reproduce the larger s
 ./build/viewer --material sand -n 1000000 --side 128
 ```
 
-On macOS, `make mac-app` builds `build/bcompute.app` with the million-particle preset. The app is signed ad hoc and has no Apple notarization. GPU execution has been tested on an Apple M1 Max with Metal.
+On macOS, `make mac-app` builds `build/bcompute.app` with the million-particle preset. The app is signed ad hoc and has no Apple notarization. GPU execution has been tested on an Apple M1 Max with Metal and an RTX 4080 SUPER with Vulkan on Windows.
 
 | Control | Action |
 |---|---|
@@ -66,6 +66,16 @@ The viewer prepares all three shader sets at startup. Switching preserves the ca
 Physics times are medians of three 3,000-step runs. The last column comes from a separate 750-frame run with four substeps per frame, particles, shadows, sphere and controls rendered offscreen at 1280 × 960, excluding VSync, presentation and readback.
 
 Sand and snow cost about 20% more during free fall. After impact, each shape changes memory locality. See [phase timings and measurement limits](docs/benchmarks.md) or run `make bench-materials`.
+
+**RTX 4080 SUPER · Vulkan · same scenes**
+
+| Material | GPU / substep | GPU / 4 steps | With rendering |
+|---|---:|---:|---:|
+| Water | 0.222 ms | 0.887 ms | 276.7 FPS |
+| Sand | 0.321 ms | 1.284 ms | 258.8 FPS |
+| Snow | 0.299 ms | 1.197 ms | — |
+
+NVIDIA adapters default to [packed transfers](docs/design.md#packed-transfers). See the [comparison with Taichi and Warp](docs/benchmarks.md#comparison-with-taichi-and-warp-on-an-rtx-4080-super).
 
 ## Run experiments
 
@@ -92,7 +102,7 @@ blood run demo.main
 
 ### Shader export
 
-`./build/export` validates IR and writes 26 pairs of `.metal` and `.spv` files to `out/` without a GPU. These include both plastic models and the original PIC kernels `p2g`, `grid_update` and `g2p`. The simulation builds its modules in memory. For independent Vulkan 1.2 validation, put [spirv-val](https://github.com/KhronosGroup/SPIRV-Tools) on your PATH and run `make validate-spv`.
+`./build/export` validates IR and writes 37 pairs of `.metal` and `.spv` files to `out/` without a GPU. These include both plastic models and the original PIC kernels `p2g`, `grid_update` and `g2p`. The simulation builds its modules in memory. For independent Vulkan 1.2 validation, put [spirv-val](https://github.com/KhronosGroup/SPIRV-Tools) on your PATH and run `make validate-spv`.
 
 ### Video capture
 
@@ -114,7 +124,7 @@ Sand and snow add 32 bytes per particle for elastic strain and plastic history. 
 <details>
 <summary><strong>Accumulation and tuning flags</strong></summary>
 
-On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. Other backends default to `fixed`. Long drops with local accumulation can regroup indices every 32 steps near and after the estimated impact. Particle records keep their original order. Use `--rebin 0` to disable regrouping.
+On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA adapters on Vulkan use `packed`. Others default to `fixed`. Long drops with local accumulation can regroup indices every 32 steps near and after the estimated impact. Particle records keep their original order except with `packed`, where snapshots restore it. Use `--rebin 0` to disable regrouping.
 
 | Option | Effect |
 |---|---|
@@ -123,8 +133,10 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. Other 
 | `--mode fixed` | Global i32 additions with central quantization compensation |
 | `--mode tiled` | Accumulate in workgroup memory, then flush touched nodes |
 | `--mode subgroup` | Use hardware subgroup minima to select the tile origin |
+| `--mode packed` | Skip empty grid blocks, pack two sums per atomic and sort particle records |
 | `--mode float` | Direct f32 additions with `SHADER_FLOAT32_ATOMIC` |
 | `--lanes` · `--tile` | Group width and tile size before adding two neighbors per axis |
+| `--phases` | Time rebinning, grid and transfer passes in one more run |
 | `--batch` · `--warmup` · `--repeat` | Steps per command buffer, warmup steps and runs with reset |
 
 </details>

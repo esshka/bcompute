@@ -6,10 +6,11 @@ pub fn Plan.seed(p: Plan) -> bnaga.Module {
     let src = k.input4("particles", p.capacity() * 2)
     let grid = global_target(mut k, p)
     let i = checked_lane(mut k, p.opt.particles)
-    if p.opt.rebin > 0 {
+    if p.reads_order() {
         let order = k.output_u("order", p.capacity())
         k.store_u(order, i, i)
     }
+    let blocks = bind_blocks(mut k, p)
     let base = scaled(mut k, i, 2)
     let next = offset(mut k, base, 1)
     let a = k.load4(src, base)
@@ -23,6 +24,7 @@ pub fn Plan.seed(p: Plan) -> bnaga.Module {
     let (_, matrix) = response(mut k, p, base, volume, affine, true)
     let d = deposit(mut k, p, pos, v, matrix)
     scatter_nodes(mut k, d, grid, d.stencil.first, p.opt.side, p.scale)
+    mark_stencil(mut k, p, blocks, d.stencil)
     k.finish()
 }
 
@@ -61,8 +63,13 @@ priv fn integrate(mut k: bcompute.Kernel, p: Plan, particles: bcompute.Buffer4, 
     let z = stop_at_wall(mut k, next, pos, v, 2)
     let velocity = k.vec3(x, y, z)
     let point = k.vec4(pos, volume)
-    let zero = k.f(0.0)
-    let speed = k.vec4(velocity, zero)
+    // Records that move carry their ID next to the velocity.
+    let tag = if p.moves_records() {
+        let at = offset(mut k, base, 1)
+        let old = k.load4(particles.input, at)
+        k.w(old)
+    } else { k.f(0.0) }
+    let speed = k.vec4(velocity, tag)
     let second = offset(mut k, base, 1)
     k.store4(particles.output, base, point)
     k.store4(particles.output, second, speed)
@@ -78,22 +85,24 @@ pub fn Plan.g2p2g(p: Plan, field: Option<view Field> = .None) -> bnaga.Module {
     let contact = bind_field(mut k, p, field)
     let lane = if p.opt.accumulation.local() { k.lane() } else { checked_lane(mut k, p.opt.particles) }
     let i = lane
-    if p.opt.rebin > 0 {
+    if p.reads_order() {
         let order = k.indices("order", p.capacity())
         let sorted = k.load_u(order, lane)
         let count = k.u(p.opt.particles)
         let active = k.less(lane, count)
         i = k.choose_u(active, sorted, lane)
     }
+    let blocks = bind_blocks(mut k, p)
     let d = integrate(mut k, p, state, velocity, i, contact)
     if p.opt.accumulation.local() {
         let .Fixed(grid) = target else {
             assert false
             return k.finish()
         }
-        tiled(mut k, p, d, lane, grid)
+        if blocks is .Some(state) { packed(mut k, p, d, i, grid, state) } else { tiled(mut k, p, d, lane, grid) }
     } else {
         scatter_nodes(mut k, d, target, d.stencil.first, p.opt.side, p.scale)
+        mark_stencil(mut k, p, blocks, d.stencil)
     }
     k.finish()
 }

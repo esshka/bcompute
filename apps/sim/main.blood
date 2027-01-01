@@ -13,7 +13,7 @@ pub struct Sim {
     pub tile: u32
     @cli.Command(help: "Regroup every N substeps, 0 disables it (auto mode can schedule it at contact)")
     pub rebin: Option<u32>
-    @cli.Command(default: "auto", help: "Accumulator: auto, float, fixed, tiled or subgroup")
+    @cli.Command(default: "auto", help: "Accumulator: auto, float, fixed, tiled, subgroup or packed")
     pub mode: str
     @cli.Command(default: "water", help: "Material: water, sand or snow")
     pub material: str
@@ -29,6 +29,8 @@ pub struct Sim {
     pub sphere: bool
     @cli.Command(help: "Use the original regular lattice instead of stratified samples")
     pub lattice: bool
+    @cli.Command(help: "Time rebinning, grid and transfer passes in one more run")
+    pub phases: bool
     @cli.Command(help: "Output path for the final binary PLY point cloud")
     pub dump: Option<str>
     @cli.Command(help: "Output path for the initial particles, for external benchmarks")
@@ -45,7 +47,8 @@ priv fn options(a: Sim) -> mpm.Options fails { mpm.Invalid } {
         "float" => .Float
         "tiled" => .Tiled
         "subgroup" => .Subgroup
-        _ => fail mpm.Invalid { message: "mode must be auto, float, fixed, tiled or subgroup" }
+        "packed" => .Packed
+        _ => fail mpm.Invalid { message: "mode must be auto, float, fixed, tiled, subgroup or packed" }
     }
     let material = mpm.Material.parse(a.material)?
     let opt = mpm.Options { side: a.side, particles: a.particles, lanes: a.lanes, tile: a.tile,
@@ -69,6 +72,11 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
     }
     let stamp = bgpu_types.Features.TIMESTAMP_QUERY
     if available.contains(stamp) { features = features.union(stamp) }
+    if a.phases {
+        let marks = bgpu_types.Features.TIMESTAMP_QUERY_INSIDE_PASSES
+        if !available.contains(marks) { fail bgpu.Error { kind: .Unavailable, message: "--phases needs timestamps inside passes" } }
+        features = features.union(marks)
+    }
     let device = adapter.request_device(required_features: features)?
     defer device.close()
     device.keep_errors()
@@ -94,6 +102,7 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
     let solver = mpm.gpu.Solver.open(device, plan, scene, sdf)?
     defer solver.close()
     measure(device, mut solver, scene, a)?
+    if a.phases { time_phases(device, mut solver, scene, a)? }
     let final_state = solver.snapshot()?
     summary(scene, final_state)?
     if !(opt.material is .Water) { plastic_summary(opt.material, solver.plastic_state()?)? }

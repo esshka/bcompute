@@ -59,11 +59,12 @@ Synchronous wall time in ms/step, lower is better. Each cell shows two separate 
 
 | Engine | Variant | 16,384 | 100,000 | 1,000,000 |
 |---|---|---:|---:|---:|
-| bcompute vulkan | fixed (Vulkan default) | 0.068 / 0.054 | 0.261 / 0.272 | 2.484 / 2.653 |
-| bcompute vulkan | float | 0.064 / 0.052 | 0.261 / 0.253 | 2.484 / 2.642 |
-| bcompute vulkan | tiled + rebin | 0.051 / 0.040 | 0.193 / 0.191 | 1.998 / 2.160 |
-| bcompute vulkan | subgroup | 0.026 / 0.021 | 0.072 / 0.071 | 0.703 / 0.804 |
-| bcompute vulkan | subgroup + rebin | 0.025 / 0.021 | 0.063 / 0.064 | 0.712 / 0.718 |
+| bcompute vulkan | packed (NVIDIA default) | 0.019 / 0.018 | 0.048 / 0.044 | 0.260 / 0.247 |
+| bcompute vulkan | fixed | 0.065 / 0.064 | 0.294 / 0.257 | 2.883 / 2.718 |
+| bcompute vulkan | float | 0.060 / 0.063 | 0.293 / 0.263 | 2.879 / 2.745 |
+| bcompute vulkan | tiled + rebin | 0.045 / 0.047 | 0.225 / 0.199 | 2.107 / 2.255 |
+| bcompute vulkan | subgroup | 0.024 / 0.027 | 0.083 / 0.083 | 0.711 / 0.708 |
+| bcompute vulkan | subgroup + rebin | 0.021 / 0.020 | 0.074 / 0.070 | 0.809 / 0.729 |
 | taichi 1.7.4 cuda | classic | 0.147 / 0.177 | 0.330 / 0.330 | 2.396 / 2.416 |
 | taichi 1.7.4 cuda | g2p2g | 0.109 / 0.117 | 0.276 / 0.275 | 2.668 / 2.333 |
 | taichi 1.7.4 cuda | sorted | 0.126 / 0.106 | 0.304 / 0.301 | 2.841 / 2.591 |
@@ -76,14 +77,30 @@ Synchronous wall time in ms/step, lower is better. Each cell shows two separate 
 
 `classic` runs P2G and G2P separately and stores C. `g2p2g` uses the two passes of bcompute. `sorted` adds a physical particle sort on the schedule of `Plan.tune_drop`.
 
-- At one million particles `subgroup + rebin` ran 3.2 to 3.4 times as fast as the best port, and 3.9 times at 100,000.
-- `auto` selects `fixed` on Vulkan. That default is on par with Taichi and Warp, 4 to 14% behind the best port at one million particles.
-- Every variant using global atomics lands within about 25% at one million particles. The gain comes from accumulating in workgroup memory, not from the language or API.
+- At one million particles `packed` ran 11 times as fast as `fixed`, the default before it, and 9.2 to 9.4 times as fast as the best port. The factors over the best port are 5.1 to 5.7 at 100,000 and 2.6 to 2.8 at 16,384.
+- The bcompute rows were measured later the same day than the ports. `fixed` was up to 16% slower at one million particles than in the earlier passes, so the comparison does not favor bcompute.
+- Variants using global atomics land close together. The gain comes from memory access, not from the language or API. See [packed transfers](design.md#packed-transfers).
 - The ports do not use workgroup memory. Taichi offers `ti.block_local` for this, but our attempt failed in its compiler ("BLS analysis failed"). A tuned port or handwritten CUDA may close the gap.
-- Passes differed by up to 15% at one million particles and 23% at 16,384. Treat smaller differences as ties. On the small scene Taichi mostly measures Python kernel launches. Warp records steps into CUDA graphs.
+- Passes differed by up to 15% at one million particles and 21% at 16,384. Treat smaller differences as ties. On the small scene Taichi mostly measures Python kernel launches. Warp records steps into CUDA graphs.
 - Only water is compared. Compilation is excluded for all engines.
 
-On this adapter `tiled` and `subgroup` matched each other byte for byte after 300 steps, but not `fixed`. Positions differed by up to 1.2 × 10⁻⁴ cells on the small scene. The `cmp` checks above hold on the M1 Max only.
+### Materials at one million particles
+
+GPU ms/step over 3,000 steps with the sphere. `packed` is the median of three runs, `fixed` a single run.
+
+| Material | `fixed` | `packed` | Speedup | First 416 steps | Remaining 2,584 steps |
+|---|---:|---:|---:|---:|---:|
+| Water | 2.519 | 0.222 | 11.4× | 0.175 | 0.230 |
+| Sand | 2.553 | 0.321 | 8.0× | 0.244 | 0.334 |
+| Snow | 2.556 | 0.299 | 8.5× | 0.239 | 0.309 |
+
+Sand and snow read and write 64 MB of state per step, as much as the whole L2 cache. At 400,000 particles, where everything fits, the grid pass of sand costs the same as that of water. `--phases` shows the split into rebinning, grid and transfer.
+
+With rendering and four steps per frame, the viewer went from 71.9 to 276.7 FPS for water and from 71.4 to 258.8 FPS for sand in single runs of 750 frames.
+
+### Agreement between modes
+
+`packed` matched `tiled` byte for byte in particles and plastic history for all three materials, including one million particles and a dense scene at the speed limit. Run `blood test pkg/mpm-gpu/packed_tests.blood --release` to repeat this. On this adapter `tiled` and `subgroup` also matched each other after 300 steps, but not `fixed`. Positions differed by up to 1.2 × 10⁻⁴ cells on the small scene. The `cmp` checks above hold on the M1 Max only.
 
 ```sh
 pip install taichi warp-lang numpy
@@ -143,4 +160,4 @@ The five original CPU tests execute a subset of PIC kernel IR. A separate one-of
 
 `make compare` included a partial workgroup at 20,003 particles. Both GPU outputs matched after 600 steps. The minimum particle-center distance to the sphere surface was 0.026 cells in the final snapshot. Contact accuracy can change with another SDF, under-resolved geometry or a different time step.
 
-[Khronos SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.321.0) v2025.3 accepted all 18 original modules and eight sand and snow modules with `spirv-val --target-env vulkan1.2`. Four modules violated VUID-StandaloneSpirv-None-10684 before separating storage and workgroup types. The exporter uses `separate_layouts` like the bgpu Vulkan backend. Vulkan execution has since been tested for water on one NVIDIA adapter. D3D12 execution remains untested. The Metal driver compiled active modules during pipeline creation.
+[Khronos SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.321.0) v2025.3 accepted all 18 original modules and eight sand and snow modules with `spirv-val --target-env vulkan1.2`. Four modules violated VUID-StandaloneSpirv-None-10684 before separating storage and workgroup types. The exporter uses `separate_layouts` like the bgpu Vulkan backend. Vulkan execution has since been tested for all three materials on one NVIDIA adapter. The `packed` modules passed bnaga validation and ran there, but not spirv-val or Metal. D3D12 execution remains untested. The Metal driver compiled active modules during pipeline creation.
