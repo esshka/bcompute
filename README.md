@@ -71,9 +71,9 @@ Sand and snow cost about 20% more during free fall. After impact, each shape cha
 
 | Material | GPU / substep | GPU / 4 steps | With rendering |
 |---|---:|---:|---:|
-| Water | 0.222 ms | 0.887 ms | 276.7 FPS |
-| Sand | 0.321 ms | 1.284 ms | 258.8 FPS |
-| Snow | 0.299 ms | 1.197 ms | — |
+| Water | 0.222 ms | 0.887 ms | 322.3 FPS |
+| Sand | 0.321 ms | 1.284 ms | 300.6 FPS |
+| Snow | 0.299 ms | 1.197 ms | 287.6 FPS |
 
 NVIDIA adapters default to [packed transfers](docs/design.md#packed-transfers). See the [comparison with Taichi and Warp](docs/benchmarks.md#comparison-with-taichi-and-warp-on-an-rtx-4080-super).
 

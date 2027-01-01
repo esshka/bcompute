@@ -96,7 +96,7 @@ GPU ms/step over 3,000 steps with the sphere. `packed` is the median of three ru
 
 Sand and snow read and write 64 MB of state per step, as much as the whole L2 cache. At 400,000 particles, where everything fits, the grid pass of sand costs the same as that of water. `--phases` shows the split into rebinning, grid and transfer.
 
-With rendering and four steps per frame, the viewer went from 71.9 to 276.7 FPS for water and from 71.4 to 258.8 FPS for sand in single runs of 750 frames.
+With rendering and four steps per frame, the viewer reaches 322.3 FPS for water, 300.6 for sand and 287.6 for snow. These are medians of three runs of 750 frames. With `fixed`, single runs gave 71.9 FPS for water and 71.4 for sand.
 
 ### Agreement between modes
 
