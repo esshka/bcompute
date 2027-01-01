@@ -153,7 +153,10 @@ blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/bcompute
 blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm
 ```
 
-`bcompute_gpu` and `mpm_gpu` reach the graphics drivers through bgpu. Blood refuses that access to fetched packages, so add the repository to your workspace as a submodule. It then supplies all four packages. Do not combine it with `blood pkg add`.
+> [!IMPORTANT]
+> **`blood pkg add` does not work for the GPU packages `bcompute_gpu` and `mpm_gpu`.** They reach the graphics drivers through bgpu, and Blood refuses that access to fetched packages.
+>
+> **Add the repository to your workspace as a Git submodule.** It then supplies all four packages, so do not combine it with `blood pkg add`.
 
 ```sh
 git submodule add https://github.com/esshka/bcompute vendor/bcompute
