@@ -7,6 +7,7 @@ See [LICENSE](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.md).
 The snapshot contains the `*.blood` and `*.md` files of bgpu, bgpu-core, bgpu-types,
 bgpu-hal, bgpu-vk, bgpu-metal, bgpu-gl, bgpu-d3d12, bgpu-window and bnaga, excluding
 `*_tests.blood`. The original archive also had copies of both notices in bnaga.
+`bgpu-window/web.js` comes with the local changes below.
 Keep the packages on one revision. The bnaga IR passed into bgpu must match
 the one produced by bcompute. No build-time download or system-wide package
 installation is necessary.
@@ -22,3 +23,7 @@ Local changes for browsers
   `subgroups` through as `Features.SUBGROUP`.
 - `bgpu-hal/web/pipeline.blood` writes the `enable subgroups;` directive
   that browsers require. naga omits it.
+- `bgpu-window/web.blood` and `mouse.blood` hold the mouse through pointer
+  lock. `bgpu-window/web.js` is the file of the same bgpu revision plus this,
+  fingers, and keys of other alphabets. A page has to serve this one, because
+  the module imports `bgpu_window_hold` from it.

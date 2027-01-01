@@ -161,6 +161,7 @@ blood pkg add github:esshka/bcompute@v0.1.0 --path=pkg/mpm
 ```sh
 git submodule add https://github.com/esshka/bcompute vendor/bcompute
 git -C vendor/bcompute checkout v0.1.0
+git add vendor/bcompute
 ```
 
 ```blood
