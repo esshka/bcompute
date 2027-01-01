@@ -23,6 +23,7 @@ pub linear struct Solver {
     priv original: Option<bgpu.Buffer>
     priv history: Option<bgpu.Buffer>
     priv bins: Option<Bins>
+    priv samples: Option<bgpu.Buffer>
     priv until_rebin: u32
 }
 
@@ -64,9 +65,11 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     if bins is .Some(b) { if plan.reads_order() { seed_slots.push(b.order) } }
     let grid_slots: Vec<bgpu.Buffer> = [momentum, velocity]
     let particle_slots: Vec<bgpu.Buffer> = [particles, velocity, momentum]
+    let contact: Option<bgpu.Buffer> = .None
     if field is .Some(sdf) {
         let pages = resources.keep(d.create_buffer_init(label: "pages", contents: bgpu.bytes_of(sdf.pages()), usage: STORAGE))
-        let samples = resources.keep(d.create_buffer_init(label: "samples", contents: bgpu.bytes_of(sdf.values()), usage: STORAGE))
+        let samples = resources.keep(d.create_buffer_init(label: "samples", contents: bgpu.bytes_of(sdf.values()), usage: STORAGE | DST))
+        contact = .Some(samples)
         for buffer in [pages, samples] {
             grid_slots.push(buffer)
             particle_slots.push(buffer)
@@ -120,7 +123,7 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     pass.end(mut encoder)
     let _ = bcompute_gpu.submit(d, move encoder)?
     Solver { device: d.share(), resources: move resources, programs, particles, momentum, velocity, original, history,
-             bins: move bins, until_rebin: std.num.max(opt.rebin_delay, opt.rebin) }
+             bins: move bins, samples: contact, until_rebin: std.num.max(opt.rebin_delay, opt.rebin) }
 }
 
 pub fn Solver.close(move s: Solver) needs { bgpu.Gpu, std.Log } {
@@ -142,6 +145,20 @@ pub fn Solver.particle_buffer(s: Solver) -> bgpu.Buffer { s.particles }
 /// Leave nodes without mass alone. No particle reads them, and sparse plans
 /// do not zero them again on every step.
 pub fn Solver.velocity_buffer(s: Solver) -> bgpu.Buffer { s.velocity }
+
+/// Upload bricks returned by Field.update. Both contact passes of the next
+/// submission see all of them, earlier submissions see none. Call it between
+/// submissions, not while recording one.
+pub fn Solver.patch_field(s: Solver, field: mpm.Field, bricks: [mpm.FieldBrick])
+    needs { bgpu.Gpu, std.Log } fails { mpm.Invalid } {
+    let .Some(buffer) = s.samples else { fail mpm.Invalid { message: "the solver has no field" } }
+    let values = field.values()
+    if buffer.size() != values.len() * 4 { fail mpm.Invalid { message: "not the field of this solver" } }
+    for b in bricks {
+        let first = 4 * b.first.to_u64()
+        s.device.write_buffer(buffer, 4 * first, bgpu.bytes_of(values[first..first + 4 * b.count.to_u64()]))
+    }
+}
 
 /// Reuse allocations, bindings and pipelines, restoring the initial zero affine field.
 pub fn Solver.reset(mut s: Solver, initial: [mpm.Particle]) needs { bgpu.Gpu, std.Log }

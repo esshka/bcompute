@@ -1,6 +1,6 @@
 Package {
     name: "mpm_gpu"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "."
     deps: [
         Dep { name: "mpm" }
@@ -10,5 +10,6 @@ Package {
         Dep { name: "bgpu_types", caps: [.Env] }
     ]
     caps: [.Env]
+    test_caps: [.Env, .Scheduler]
     ffi: Ffi {}
 }

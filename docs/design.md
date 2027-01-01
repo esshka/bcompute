@@ -94,6 +94,8 @@ Transfer lanes read IDs through this array while state keeps its original order.
 
 `Field.bake` computes node normals near and inside the surface, sampling across block boundaries. Table entries point into a pool of 8³ blocks. Empty entries reference a reserved zero block. Zero normals disable correction. Within half a cell of the surface and inside, subtract min(0, n·v) n. Skip undefined gradient normals. This pass samples MPM nodes directly without another trilinear interpolation.
 
+`Field.live` gives every block its own slot from the start, 32 MiB at side 128. A change then rewrites samples and never the table, and the kernels stay the same. It divides distances by the local slope, so an approximate distance is good enough near the surface.
+
 After interpolation we [check particle positions](https://www.cs.ucr.edu/~craigs/papers/2016-mpm-course/mpmcourse.pdf). Distance d and normal n at the nearest old stencil node define a tangent-plane estimate d + n·(t + Δt v). Below 0.01 cells, push the prediction out to that clearance and remove inward velocity. A bake band of max(1.25, 1.733 (0.5 + 8 Δt) + 0.011) cells covers travel from nearest node to prediction. Strong concavity, sharp corners, undefined normals and coarse sampling can still allow penetration.
 
 Contact is unilateral. Water slips freely. Sand and snow use Coulomb friction at nodes. After removing inward velocity, multiply tangential velocity vₜ by max(0, 1 − μ |v−vₜ| / |vₜ|), guarding a zero denominator. Corners use combined wall normal impulse. Additional particle SDF projection applies friction only to residual inward velocity.

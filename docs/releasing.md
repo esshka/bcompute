@@ -18,7 +18,7 @@ The steps use 0.1.1 as the new version.
    ```sh
    make check
    make compare
-   blood test pkg/mpm-gpu/material_tests.blood --release
+   blood test pkg/mpm-gpu/material_tests.blood pkg/mpm-gpu/live_tests.blood --release
    make release-check TAG=v0.1.1
    ```
 

@@ -28,7 +28,8 @@ events between frames. Sensitivity can differ across platforms.
 | Windows | Raw device counts without pointer acceleration. Absolute packets from some pens and remote desktops are ignored. Capture needs the process's raw mouse registration. Existing mouse registrations can prevent capture. |
 | X11 | Pointer motion in pixels with recentering. Drain the queue each frame to allow recentering. On Linux, request `display: .X11` to select this backend explicitly. |
 | macOS | AppKit deltas scaled to backing pixels. Cursor positioning uses screen points. |
-| Wayland and browsers | Both requests return false. Use absolute pointer events instead. |
+| Browsers | Pointer lock, which a browser grants after a click on the canvas. The program gets no event for that click. Repeat the request every frame, because the held state is the one of the last request. Escape releases the mouse and arrives as a press of Escape. A finger that drags also gives motion. |
+| Wayland | Both requests return false. Use absolute pointer events instead. |
 
 ## Manual checks
 
