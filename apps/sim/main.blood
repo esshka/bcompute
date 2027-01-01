@@ -31,6 +31,8 @@ pub struct Sim {
     pub lattice: bool
     @cli.Command(help: "Output path for the final binary PLY point cloud")
     pub dump: Option<str>
+    @cli.Command(help: "Output path for the initial particles, for external benchmarks")
+    pub dump_initial: Option<str>
 }
 
 priv fn options(a: Sim) -> mpm.Options fails { mpm.Invalid } {
@@ -76,6 +78,7 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
         plan = plan.tune_drop(a.sphere, a.steps)
     }
     let scene = plan.drop_scene(a.lattice)
+    if a.dump_initial is .Some(path) { save_ply(path, scene)? }
     let field: Option<mpm.Field> = if a.sphere { .Some(mpm.Field.sphere(plan)?) } else { .None }
     let sdf: Option<view mpm.Field> = if field is .Some(v) { .Some(v) } else { .None }
     let blocks = if sdf is .Some(f) { f.blocks() } else { 0u32 }

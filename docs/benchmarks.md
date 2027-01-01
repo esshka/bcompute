@@ -49,6 +49,48 @@ To measure one material, run these commands from the repository root.
 
 `make compare` tested direct and local accumulation on 20,003 particles for each material. After 600 steps with the sphere, each PLY matched its reference byte for byte. `pkg/mpm-gpu/material_tests.blood` checked hydrostatic limits and history reset on the GPU. In a water → sand → snow → water sequence, both water frames matched byte for byte after 790 steps.
 
+## Comparison with Taichi and Warp on an RTX 4080 SUPER
+
+January 1, 2027 · Windows 11 · driver 621.47 · Vulkan for bcompute · Taichi 1.7.4 · Warp 1.20.1. These numbers come from a different machine and must not be compared with the M1 Max tables.
+
+`bench/` ports the water solver to both frameworks with the same equations, 27-node stencil, clamps and two-level SDF. Every engine starts from the particles written by `sim --dump-initial`. On the small scene after 300 steps with contact, every port stayed within 3 × 10⁻⁵ cells of `--mode float` for every particle.
+
+Synchronous wall time in ms/step, lower is better. Each cell shows two separate passes, each the median of three runs. Scenes use 32³, 64³ and 128³ nodes and 1,200, 1,800 and 3,000 steps with the sphere.
+
+| Engine | Variant | 16,384 | 100,000 | 1,000,000 |
+|---|---|---:|---:|---:|
+| bcompute vulkan | fixed (Vulkan default) | 0.068 / 0.054 | 0.261 / 0.272 | 2.484 / 2.653 |
+| bcompute vulkan | float | 0.064 / 0.052 | 0.261 / 0.253 | 2.484 / 2.642 |
+| bcompute vulkan | tiled + rebin | 0.051 / 0.040 | 0.193 / 0.191 | 1.998 / 2.160 |
+| bcompute vulkan | subgroup | 0.026 / 0.021 | 0.072 / 0.071 | 0.703 / 0.804 |
+| bcompute vulkan | subgroup + rebin | 0.025 / 0.021 | 0.063 / 0.064 | 0.712 / 0.718 |
+| taichi 1.7.4 cuda | classic | 0.147 / 0.177 | 0.330 / 0.330 | 2.396 / 2.416 |
+| taichi 1.7.4 cuda | g2p2g | 0.109 / 0.117 | 0.276 / 0.275 | 2.668 / 2.333 |
+| taichi 1.7.4 cuda | sorted | 0.126 / 0.106 | 0.304 / 0.301 | 2.841 / 2.591 |
+| taichi 1.7.4 vulkan | classic | 0.113 / 0.116 | 0.269 / 0.269 | 2.944 / 2.599 |
+| taichi 1.7.4 vulkan | g2p2g | 0.075 / 0.083 | 0.255 / 0.254 | 2.685 / 2.361 |
+| taichi 1.7.4 vulkan | sorted | 0.087 / 0.103 | 0.259 / 0.287 | 2.469 / 2.425 |
+| warp 1.20.1 cuda | classic | 0.051 / 0.052 | 0.250 / 0.259 | 2.468 / 2.444 |
+| warp 1.20.1 cuda | g2p2g | 0.051 / 0.052 | 0.248 / 0.257 | 2.444 / 2.457 |
+| warp 1.20.1 cuda | sorted | 0.054 / 0.057 | 0.258 / 0.267 | 2.558 / 2.568 |
+
+`classic` runs P2G and G2P separately and stores C. `g2p2g` uses the two passes of bcompute. `sorted` adds a physical particle sort on the schedule of `Plan.tune_drop`.
+
+- At one million particles `subgroup + rebin` ran 3.2 to 3.4 times as fast as the best port, and 3.9 times at 100,000.
+- `auto` selects `fixed` on Vulkan. That default is on par with Taichi and Warp, 4 to 14% behind the best port at one million particles.
+- Every variant using global atomics lands within about 25% at one million particles. The gain comes from accumulating in workgroup memory, not from the language or API.
+- The ports do not use workgroup memory. Taichi offers `ti.block_local` for this, but our attempt failed in its compiler ("BLS analysis failed"). A tuned port or handwritten CUDA may close the gap.
+- Passes differed by up to 15% at one million particles and 23% at 16,384. Treat smaller differences as ties. On the small scene Taichi mostly measures Python kernel launches. Warp records steps into CUDA graphs.
+- Only water is compared. Compilation is excluded for all engines.
+
+On this adapter `tiled` and `subgroup` matched each other byte for byte after 300 steps, but not `fixed`. Positions differed by up to 1.2 × 10⁻⁴ cells on the small scene. The `cmp` checks above hold on the M1 Max only.
+
+```sh
+pip install taichi warp-lang numpy
+blood build sim.main --release -o build/sim    # build/sim.exe on Windows
+python bench/run.py
+```
+
 ## Earlier water runs on a regular lattice
 
 The following measurements refer to `3ba1515`. Add `--lattice` to the `sim` commands below to reproduce the original geometry today.
@@ -101,4 +143,4 @@ The five original CPU tests execute a subset of PIC kernel IR. A separate one-of
 
 `make compare` included a partial workgroup at 20,003 particles. Both GPU outputs matched after 600 steps. The minimum particle-center distance to the sphere surface was 0.026 cells in the final snapshot. Contact accuracy can change with another SDF, under-resolved geometry or a different time step.
 
-[Khronos SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.321.0) v2025.3 accepted all 18 original modules and eight sand and snow modules with `spirv-val --target-env vulkan1.2`. Four modules violated VUID-StandaloneSpirv-None-10684 before separating storage and workgroup types. The exporter uses `separate_layouts` like the bgpu Vulkan backend. Vulkan and D3D12 execution remain untested. The Metal driver compiled active modules during pipeline creation.
+[Khronos SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/tree/vulkan-sdk-1.4.321.0) v2025.3 accepted all 18 original modules and eight sand and snow modules with `spirv-val --target-env vulkan1.2`. Four modules violated VUID-StandaloneSpirv-None-10684 before separating storage and workgroup types. The exporter uses `separate_layouts` like the bgpu Vulkan backend. Vulkan execution has since been tested for water on one NVIDIA adapter. D3D12 execution remains untested. The Metal driver compiled active modules during pipeline creation.
