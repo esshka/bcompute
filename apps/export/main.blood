@@ -67,6 +67,22 @@ pub fn main() -> u8 fails { std.sys.IoError, mpm.Invalid } {
         if !export_shader(tile.g2p2g(), "tiled_")? { return 1 }
         let subgroup = mpm.Plan.new(accumulation: .Subgroup)?
         if !export_shader(subgroup.g2p2g(), "subgroup_", bnaga.CAP_SUBGROUP)? { return 1 }
+        // The large scene packs two sums per atomic, the small one cannot.
+        let packed = mpm.Plan.new(accumulation: .Packed, rebin: 32, particles: 1000000, side: 128)?
+        let ball = mpm.Field.sphere(packed)?
+        if !export_shader(packed.seed(), "packed_")? { return 1 }
+        if !export_shader(packed.grid(.Some(ball)), "packed_")? { return 1 }
+        if !export_shader(packed.g2p2g(.Some(ball)), "packed_", bnaga.CAP_SUBGROUP)? { return 1 }
+        if !export_shader(packed.histogram(), "packed_")? { return 1 }
+        if !export_shader(packed.permute(), "packed_")? { return 1 }
+        if !export_shader(packed.collect(), "packed_")? { return 1 }
+        if !export_shader(packed.settle(), "packed_")? { return 1 }
+        let grains = mpm.Plan.new(accumulation: .Packed, rebin: 32, particles: 1000000, side: 128, material: .Sand)?
+        if !export_shader(grains.g2p2g(.Some(ball)), "packed_sand_", bnaga.CAP_SUBGROUP)? { return 1 }
+        if !export_shader(grains.collect(), "packed_sand_")? { return 1 }
+        if !export_shader(grains.settle(), "packed_sand_")? { return 1 }
+        let wide = mpm.Plan.new(accumulation: .Packed)?
+        if !export_shader(wide.g2p2g(), "packed_small_", bnaga.CAP_SUBGROUP)? { return 1 }
         let sorted = mpm.Plan.new(accumulation: .Tiled, rebin: 64)?
         if !export_shader(sorted.seed(), "sorted_")? { return 1 }
         if !export_shader(sorted.histogram())? { return 1 }

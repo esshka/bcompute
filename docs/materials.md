@@ -12,7 +12,7 @@ Each simulation uses one material law. The CPU selects shader code and bindings 
 
 ## Persistent state
 
-Water needs position, velocity and relative volume J. Sand and snow use [two additional f32 vectors](../pkg/mpm/material/response.blood) per slot. The first stores Hxx, Hyy, Hzz and ℓ. The second stores Hyz, Hzx, Hxy and accumulated plastic strain q. H is symmetric elastic logarithmic strain in world coordinates. Six independent components suffice for isotropic laws. After lane permutation, stable particle IDs index this state.
+Water needs position, velocity and relative volume J. Sand and snow use [two additional f32 vectors](../pkg/mpm/material/response.blood) per slot. The first stores Hxx, Hyy, Hzz and ℓ. The second stores Hyz, Hzx, Hxy and accumulated plastic strain q. H is symmetric elastic logarithmic strain in world coordinates. Six independent components suffice for isotropic laws. After lane permutation, stable particle IDs index this state. Packed plans move it together with the particle records.
 
 A fresh block at J = 1 starts with zero H, ℓ and q. An uploaded J becomes isotropic trial strain (ln J) I / 3 and immediately passes through the material law. On reset, `seed` rewrites all live particle history. The solver clears the grid and restores ID order and rebin delay.
 

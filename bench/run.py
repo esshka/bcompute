@@ -10,7 +10,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "bench"
 SIZES = {16384: (32, 1200), 100000: (64, 1800), 1000000: (128, 3000)}
 OURS = {
-    "fixed (Vulkan default)": ["--mode", "fixed"],
+    "packed (NVIDIA default)": ["--mode", "packed", "--rebin", "32"],
+    "fixed": ["--mode", "fixed"],
     "float": ["--mode", "float"],
     "tiled + rebin": ["--mode", "tiled", "--rebin", "32"],
     "subgroup": ["--mode", "subgroup"],
@@ -31,6 +32,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sizes", type=int, nargs="+", default=list(SIZES), choices=list(SIZES))
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--engines", nargs="+", default=["bcompute", "taichi", "warp"], help="subset to run")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     sim = ROOT / "build" / ("sim.exe" if sys.platform == "win32" else "sim")
@@ -44,12 +46,14 @@ def main():
             rows.append(dict(particles=n, engine=engine, variant=variant, ms=ms, spread=spread, final=final))
             print(f"{n:>8} {engine:<22} {variant:<24} {ms:8.4f} ms/step {n / ms / 1000:8.0f} M/s  {final}", flush=True)
 
-        for name, flags in OURS.items():
+        for name, flags in OURS.items() if "bcompute" in a.engines else ():
             text = sh(base + flags + ["--steps", steps, "--repeat", a.repeat])
             ms = float(re.search(r"wall median ([\d.]+)", text)[1])
             y, J = re.search(r"-> ([\d.]+)  mean J ([\d.]+)", text).groups()
             add("bcompute vulkan", name, ms, None, [float(y), float(J)])
         for engine, variant, arch in OTHERS:
+            if engine not in a.engines:
+                continue
             out = OUT / f"final-{n}-{engine}-{variant}-{arch}.npy"
             text = sh([sys.executable, "-W", "ignore", ROOT / "bench" / f"{engine}_mpm.py", "--scene", scene,
                        "--side", side, "--steps", steps, "--repeat", a.repeat, "--variant", variant,

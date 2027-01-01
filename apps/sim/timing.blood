@@ -91,3 +91,32 @@ priv fn measure(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Partic
         std.sys.Stdio.write_out("GPU timestamps unavailable\n")?
     }
 }
+
+// Marks inside the pass add a little idle time between dispatches, so the sum
+// can exceed the regular measurement. Use this for proportions.
+priv fn time_phases(d: bgpu.Device, mut solver: mpm.gpu.Solver, initial: [mpm.Particle], a: Sim)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let scope = bgpu.Scope.new()
+    defer scope.close(d)
+    let .Some(timer) = bcompute.gpu.Timestamps.create(d, mut scope, (3 * a.batch + 2) / 2) else { return }
+    solver.reset(initial)?
+    let sums = [0.0f64, 0.0, 0.0]
+    let left = a.steps
+    while left > 0 {
+        let n = std.num.min(left, a.batch)
+        let encoder = d.create_command_encoder()
+        let pass = encoder.begin_compute_pass()
+        timer.mark(mut pass, 0)
+        solver.record_phases(mut pass, n) { mut p, i, phase =>
+            let k = match phase { .Rebin => 1u32, .Grid => 2u32, .Transfer => 3u32 }
+            timer.mark(mut p, 3 * i + k)
+        }
+        pass.end(mut encoder)
+        let _ = bcompute.gpu.submit(d, move encoder)?
+        let ticks = timer.ticks(d)?
+        for i in 0..(3 * n).to_u64() { sums[i % 3] += (ticks[i + 1] - ticks[i]).to_f64() }
+        left -= n
+    }
+    let unit = d.get_timestamp_period().to_f64() / a.steps.to_f64()
+    std.sys.Stdio.write_out("phases  rebin ${ms(sums[0] * unit)}  grid ${ms(sums[1] * unit)}  transfer ${ms(sums[2] * unit)} ms/step\n")?
+}
