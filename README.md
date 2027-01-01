@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://esshka.github.io/bcompute/"><strong>Live page</strong></a> ·
+  <a href="https://esshka.github.io/bcompute/"><strong>Website</strong></a> ·
+  <a href="https://esshka.github.io/bphysics/live/"><strong>Try the water live</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/integration.md">Kernel API</a> ·
   <a href="docs/materials.md">Materials</a> ·
@@ -26,6 +27,8 @@
 bcompute builds typed shader expressions directly into bnaga IR. Run the modules through bgpu or export them as Metal and SPIR-V. The solver and renderer use the same particle buffer and contain no handwritten shaders or direct FFI calls.
 
 The demo drops the same block onto a sphere under three material laws. Water spreads under volume pressure. Sand resists shear as pressure rises. Snow retains plastic compaction and withstands more compression on the next load.
+
+[bphysics](https://github.com/esshka/bphysics) couples this water to rigid bodies. Its [live sluice](https://esshka.github.io/bphysics/live/) runs in the browser on WebGPU.
 
 ## Quick start
 
