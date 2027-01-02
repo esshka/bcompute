@@ -1,6 +1,6 @@
 Package {
     name: "mpm_gpu"
-    version: "0.2.2"
+    version: "0.2.3"
     src: "."
     deps: [
         Dep { name: "mpm" }
