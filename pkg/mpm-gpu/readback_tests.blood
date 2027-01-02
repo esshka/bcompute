@@ -1,0 +1,102 @@
+namespace mpm_gpu
+
+priv fn assert_traffic(s: Solver, copies: u64, submissions: u64) {
+    let stats = s.readback_stats()
+    assert stats.copies == copies
+    assert stats.submissions == submissions
+    assert stats.bytes == copies * 32 * s.plan().options().particles.to_u64()
+}
+
+// Include signed zero and every history component in the comparison.
+priv fn bits(snap: Snapshot) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for p in snap.particles {
+        for v in [p.x, p.y, p.z, p.volume, p.vx, p.vy, p.vz] { out.push_u32_le(v.to_bits()) }
+    }
+    for h in snap.history {
+        for v in h.diagonal { out.push_u32_le(v.to_bits()) }
+        out.push_u32_le(h.log_plastic.to_bits())
+        for v in h.off { out.push_u32_le(v.to_bits()) }
+        out.push_u32_le(h.flow.to_bits())
+    }
+    out.into_vec()
+}
+
+@tag("gpu")
+test "packed reads share IDs and invalidate after recorded work, reset and replay" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let needed = required(.Packed)
+        if !adapter.features().contains(needed) { return }
+        let d = adapter.request_device(required_features: needed)?
+        defer d.close()
+        d.keep_errors()
+        let plan = mpm.Plan.new(particles: 2003, rebin: 4, accumulation: .Packed, material: .Sand)?
+        let initial = plan.drop_scene()
+        let s = Solver.open(d, plan, initial, .None, true)?
+        defer s.close()
+        for material in [mpm.Material.Sand, mpm.Material.Snow] {
+            let start = s.readback_stats()
+            s.replay(material)?
+            s.advance(160)?
+            let separate = Snapshot { particles: s.snapshot()?, history: s.plastic_state()? }
+            let expected = bits(separate)
+            assert_traffic(s, start.copies + 2, start.submissions + 2)
+            s.advance(0)?
+            let cached = s.snapshot_with_history()?
+            assert bits(cached) == expected
+            cached.particles[0].y = -1.0
+            cached.history[0].flow = -1.0
+            assert bits(s.snapshot_with_history()?) == expected
+            assert_traffic(s, start.copies + 2, start.submissions + 2)
+
+            s.reset(initial)?
+            let reset = s.snapshot_with_history()?
+            assert reset.particles[0].y == initial[0].y
+            assert bits(reset) != expected
+            assert_traffic(s, start.copies + 4, start.submissions + 3)
+            let encoder = d.create_command_encoder()
+            let pass = encoder.begin_compute_pass()
+            s.record_with_grid(mut pass, 160) { mut _pass, _step => () }
+            pass.end(mut encoder)
+            let _ = bcompute_gpu.submit(d, move encoder)?
+            assert bits(s.snapshot_with_history()?) == expected
+            assert_traffic(s, start.copies + 6, start.submissions + 4)
+            s.advance(1)?
+            let history = s.plastic_state()?
+            let particles = s.snapshot()?
+            assert bits(Snapshot { particles, history }) != expected
+            assert_traffic(s, start.copies + 8, start.submissions + 5)
+            s.replay(.Water)?
+            assert s.plastic_state()?.is_empty()
+            let water = s.snapshot_with_history()?
+            assert water.history.is_empty()
+            assert water.particles[0].y == initial[0].y
+            assert_traffic(s, start.copies + 9, start.submissions + 6)
+        }
+    } }
+}
+
+@tag("gpu")
+test "unsorted history alone does not read particles" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter()?
+        defer adapter.close()
+        let d = adapter.request_device()?
+        defer d.close()
+        d.keep_errors()
+        let p = mpm.Plan.new(particles: 35, material: .Snow, accumulation: .Fixed)?
+        let s = Solver.open(d, p, p.drop_scene())?
+        defer s.close()
+        assert s.plastic_state()?.len() == 35
+        assert s.plastic_state()?.len() == 35
+        assert_traffic(s, 1, 1)
+        assert s.snapshot_with_history()?.particles.len() == 35
+        assert_traffic(s, 2, 2)
+    } }
+}
