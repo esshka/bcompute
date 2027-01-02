@@ -1,0 +1,82 @@
+namespace mpm_gpu
+
+// The original path, kept here as the interleaved control.
+priv fn per_brick(d: bgpu.Device, buffer: bgpu.Buffer, values: [f32], bricks: [mpm.FieldBrick]) -> (u64, u64)
+    needs { bgpu.Gpu, std.Log } {
+    let bytes = 0u64
+    for b in bricks {
+        let first = 4 * b.first.to_u64()
+        let data = bgpu.bytes_of(values[first..first + 4 * b.count.to_u64()])
+        d.write_buffer(buffer, 4 * first, data)
+        bytes += data.len()
+    }
+    (bricks.len(), bytes)
+}
+
+priv fn measure_uploads(d: bgpu.Device, name: str, field: mpm.Field, bricks: [mpm.FieldBrick], runs: u64, unique: u64)
+    needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
+    let values = field.values()
+    let size = values.len() * 4
+    let control = d.create_buffer(size: size, usage: STORAGE | SRC | DST)
+    defer d.drop(control)
+    let target = d.create_buffer(size: size, usage: STORAGE | SRC | DST)
+    defer d.drop(target)
+    for pair in 0..12u64 {
+        for turn in 0..2u64 {
+            let batched = (pair + turn) % 2 == 1
+            let start = std.perf.now_ns()
+            let (calls, bytes) = if batched { upload_field(d, target, values, bricks)? }
+                                else { per_brick(d, control, values, bricks) }
+            let queued = std.perf.now_ns() - start
+            let _ = bcompute_gpu.submit(d, d.create_command_encoder())?
+            bcompute_gpu.wait(d)?
+            let elapsed = std.perf.now_ns() - start
+            assert calls == (if batched { runs } else { bricks.len() })
+            assert bytes == (if batched { unique } else { bricks.len() }) * 8192
+            if pair >= 2 {
+                std.sys.Stdio.write_out("upload,$name,$pair,$turn,$batched,$calls,$bytes,$queued,$elapsed\n")?
+            }
+        }
+    }
+    let reference = d.download_buffer(control)?
+    let actual = d.download_buffer(target)?
+    assert actual == reference
+}
+
+@tag("gpu")
+test "live upload benchmark" {
+    provide { std.Unsafe, std.tasks.PoolTasks, std.sys.SystemStdio } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let d = adapter.request_device()?
+        defer d.close()
+        d.keep_errors()
+        let plan = mpm.Plan.new(side: 128, particles: 4096, accumulation: .Fixed)?
+        let field = mpm.Field.live(plan, Floor { hole: false })?
+        let rock = Floor { hole: true }
+        for n in [4u64, 8u64, 16u64] {
+            // Allow for Field.update's one-cell gradient halo.
+            let hi = (8 * n - 2).to_f32()
+            let bricks = field.update([0.0; 3], [hi; 3], rock)?
+            assert bricks.len() == n * n * n
+            measure_uploads(d, "cube$n", field, bricks, if n == 16 { 1 } else { n * n }, bricks.len())?
+        }
+        let empty = field.update([130.0; 3], [131.0; 3], rock)?
+        assert empty.is_empty()
+        measure_uploads(d, "empty", field, empty, 0, 0)?
+        let scattered: Vec<mpm.FieldBrick> = []
+        for i in 0..64u32 { scattered.push(edit((1 + i * 64) * 512, 512)) }
+        measure_uploads(d, "scattered", field, scattered, 64, 64)?
+        let overlap = field.update([16.0, 0.0, 0.0], [46.0, 6.0, 6.0], rock)?
+        let earlier = field.update([0.0; 3], [30.0, 6.0, 6.0], rock)?
+        overlap.append_copy(earlier)
+        measure_uploads(d, "overlap", field, overlap, 1, 6)?
+        let edges = field.update([127.0; 3], [128.0; 3], rock)?
+        let low = field.update([-1.0; 3], [0.0; 3], rock)?
+        edges.append_copy(low)
+        measure_uploads(d, "edges", field, edges, 2, 2)?
+        assert d.take_errors().is_empty()
+    } }
+}

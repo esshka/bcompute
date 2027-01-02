@@ -154,10 +154,51 @@ pub fn Solver.patch_field(s: Solver, field: mpm.Field, bricks: [mpm.FieldBrick])
     let .Some(buffer) = s.samples else { fail mpm.Invalid { message: "the solver has no field" } }
     let values = field.values()
     if buffer.size() != values.len() * 4 { fail mpm.Invalid { message: "not the field of this solver" } }
+    let _ = upload_field(s.device, buffer, values, bricks)?
+}
+
+// All ranges read the same final field, so overlaps need only one copy.
+// Validate the entire batch before queuing any writes. Field.update already
+// walks in address order. Only combined, out-of-order edits need scratch.
+priv fn upload_field(d: bgpu.Device, buffer: bgpu.Buffer, values: [f32], bricks: [mpm.FieldBrick]) -> (u64, u64)
+    needs { bgpu.Gpu, std.Log } fails { mpm.Invalid } {
+    let ordered = true
+    let previous = 0u32
     for b in bricks {
-        let first = 4 * b.first.to_u64()
-        s.device.write_buffer(buffer, 4 * first, bgpu.bytes_of(values[first..first + 4 * b.count.to_u64()]))
+        if b.first.to_u64() + b.count.to_u64() > values.len() / 4 {
+            fail mpm.Invalid { message: "field edit outside sample buffer" }
+        }
+        if b.first < previous { ordered = false }
+        previous = b.first
     }
+    if ordered { return write_runs(d, buffer, values, bricks) }
+    let sorted: Vec<mpm.FieldBrick> = [b for b in bricks]
+    sorted.sort_by { a, b => a.first.cmp(b.first) }
+    write_runs(d, buffer, values, sorted)
+}
+
+// Half-open sample ranges. Each sample is four f32s.
+priv fn write_runs(d: bgpu.Device, buffer: bgpu.Buffer, values: [f32], bricks: [mpm.FieldBrick]) -> (u64, u64)
+    needs { bgpu.Gpu, std.Log } {
+    let calls = 0u64
+    let bytes = 0u64
+    let i = 0u64
+    while i < bricks.len() {
+        let b = bricks[i]
+        i += 1
+        if b.count == 0 { continue }
+        let first = b.first.to_u64()
+        let end = first + b.count.to_u64()
+        while i < bricks.len() && bricks[i].first.to_u64() <= end {
+            end = std.num.max(end, bricks[i].first.to_u64() + bricks[i].count.to_u64())
+            i += 1
+        }
+        let data = bgpu.bytes_of(values[4 * first..4 * end])
+        d.write_buffer(buffer, 16 * first, data)
+        calls += 1
+        bytes += data.len()
+    }
+    (calls, bytes)
 }
 
 /// Reuse allocations, bindings and pipelines, restoring the initial zero affine field.

@@ -10,6 +10,6 @@ Package {
         Dep { name: "bgpu_types", caps: [.Env] }
     ]
     caps: [.Env]
-    test_caps: [.Env, .Scheduler]
+    test_caps: [.Env, .Scheduler, .Stdio]
     ffi: Ffi {}
 }
