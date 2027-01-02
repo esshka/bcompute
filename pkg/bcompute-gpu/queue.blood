@@ -10,9 +10,95 @@ pub fn submit(d: bgpu.Device, move encoder: bgpu.CommandEncoder) -> u64
 }
 
 pub fn wait(d: bgpu.Device) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
-    let _ = try { d.poll()? } catch { e =>
+    wait_until(d, .None)?
+}
+
+priv fn wait_until(d: bgpu.Device, index: Option<u64>) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let _ = try { d.poll(.Wait { submission_index: index, timeout: .None })? } catch { e =>
         fail bgpu.Error { kind: .DeviceLost, message: e.text() }
     }
     let errors = d.take_errors()
     if !errors.is_empty() { fail errors[0].clone() }
+}
+
+/// Track one ordered queue. Grow only as work arrives, even for large limits.
+pub struct Submissions {
+    priv limit: u32
+    priv indices: Vec<u64> = []
+    priv oldest: u64 = 0
+    priv waits: u64 = 0
+    priv wait_ns: u64 = 0
+    priv max_ns: u64 = 0
+    priv drain_ns: u64 = 0
+}
+
+/// A zero limit preserves submit-all behavior.
+pub fn Submissions.new(limit: u32) -> Submissions { Submissions { limit } }
+
+priv fn pending(q: Submissions) -> Option<u64> {
+    if q.limit == 0 || q.indices.len() < q.limit.to_u64() { return .None }
+    .Some(q.indices[q.oldest])
+}
+
+priv fn remember(mut q: Submissions, index: u64) {
+    if q.limit == 0 { return }
+    if q.indices.len() < q.limit.to_u64() {
+        q.indices.push(index)
+    } else {
+        q.indices[q.oldest] = index
+        q.oldest = (q.oldest + 1) % q.indices.len()
+    }
+}
+
+/// Wait only for the oldest slot. Actual submission IDs may have gaps.
+pub fn Submissions.enqueue(mut q: Submissions, d: bgpu.Device, move encoder: bgpu.CommandEncoder)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    if pending(q) is .Some(index) {
+        let start = std.perf.now_ns()
+        try { wait_until(d, .Some(index))? } catch { e => {
+            encoder.discard()
+            fail e
+        } }
+        let ns = std.perf.now_ns() - start
+        q.waits += 1
+        q.wait_ns += ns
+        q.max_ns = std.num.max(q.max_ns, ns)
+    }
+    let id = submit(d, move encoder)?
+    remember(mut q, id)
+}
+
+pub fn Submissions.finish(mut q: Submissions, d: bgpu.Device) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    let start = std.perf.now_ns()
+    wait(d)?
+    q.drain_ns += std.perf.now_ns() - start
+    q.indices.clear()
+    q.oldest = 0
+}
+
+priv fn wait_ms(ns: u64) -> str { std.text.fmt_f64_fixed(ns.to_f64() * 0.000001, 3) }
+
+pub fn Submissions.summary(q: Submissions) -> str {
+    "CPU in-flight ${q.limit}  waits ${q.waits}  total ${wait_ms(q.wait_ns)} ms  max ${wait_ms(q.max_ns)} ms  drain ${wait_ms(q.drain_ns)} ms\n"
+}
+
+test "submission slots retire in order even with gaps and wraparound" {
+    let q = Submissions { limit: 2 }
+    assert pending(q).is_none()
+    remember(mut q, 7)
+    assert pending(q).is_none()
+    remember(mut q, 11)
+    assert pending(q) == .Some(7)
+    remember(mut q, 14)
+    assert pending(q) == .Some(11)
+    remember(mut q, 18)
+    assert pending(q) == .Some(14)
+    assert q.indices.len() == 2
+}
+
+test "unlimited submissions retain no indices" {
+    let q = Submissions { limit: 0 }
+    for i in 1..100 { remember(mut q, i) }
+    assert pending(q).is_none()
+    assert q.indices.is_empty()
 }

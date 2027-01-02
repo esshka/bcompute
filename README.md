@@ -141,6 +141,7 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA
 | `--mode float` | Direct f32 additions with `SHADER_FLOAT32_ATOMIC` |
 | `--lanes` · `--tile` | Group width and tile size before adding two neighbors per axis |
 | `--phases` | Time rebinning, grid and transfer passes in one more run |
+| `--in-flight N` | Limit outstanding simulator batches or offscreen benchmark frames (default 2, 0 for unlimited) |
 | `--wall-only` | Disable GPU timestamps for an [overhead comparison](docs/timing.md) |
 | `--batch` · `--warmup` · `--repeat` | Steps per command buffer, warmup steps and runs with reset |
 

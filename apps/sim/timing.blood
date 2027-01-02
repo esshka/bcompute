@@ -20,7 +20,7 @@ priv fn gpu_time(c: bcompute_gpu.Timestamps, d: bgpu.Device, prefix_batches: u32
     (elapsed * period, prefix * period)
 }
 
-priv fn timed_run(d: bgpu.Device, mut solver: mpm_gpu.Solver, a: Sim, timer: Option<bcompute_gpu.Timestamps>) -> f64
+priv fn timed_run(d: bgpu.Device, mut solver: mpm_gpu.Solver, a: Sim, timer: Option<bcompute_gpu.Timestamps>, mut queue: bcompute_gpu.Submissions) -> f64
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let left = a.steps
     let query = 0u32
@@ -33,11 +33,11 @@ priv fn timed_run(d: bgpu.Device, mut solver: mpm_gpu.Solver, a: Sim, timer: Opt
         let pass = encoder.begin_compute_pass(timestamp_writes: timestamps)
         solver.record(mut pass, n)
         pass.end(mut encoder)
-        let _ = bcompute_gpu.submit(d, move encoder)?
+        queue.enqueue(d, move encoder)?
         query += 1
         left -= n
     }
-    bcompute_gpu.wait(d)?
+    queue.finish(d)?
     (std.perf.now_ns() - start).to_f64()
 }
 
@@ -59,10 +59,11 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
     let batches = solver.plan().options().rebin_delay / a.batch
     let prefix = batches * a.batch
     solver.advance(a.warmup)?
+    let queue = bcompute_gpu.Submissions.new(a.in_flight)
     for run in 0..a.repeat {
         if a.warmup != 0 || run != 0 { solver.reset(initial)? }
         bcompute_gpu.wait(d)?
-        let elapsed = timed_run(d, mut solver, a, timer)?
+        let elapsed = timed_run(d, mut solver, a, timer, mut queue)?
         wall.push(elapsed / a.steps.to_f64())
         if timer is .Some(c) {
             let ns = gpu_time(c, d, batches, mut samples)?
@@ -73,6 +74,7 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
             }
         }
     }
+    std.sys.Stdio.write_out(queue.summary())?
     wall.sort()
     let latency = std.perf.stats.median_sorted(wall)
     let rate = std.text.fmt_f64_fixed(a.particles.to_f64() * 1000.0 / latency, 2)
@@ -110,6 +112,7 @@ priv fn time_phases(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Pa
     solver.reset(initial)?
     bcompute_gpu.wait(d)?
     let left = a.steps
+    let queue = bcompute_gpu.Submissions.new(a.in_flight)
     let base = 0u32
     let start = std.perf.now_ns()
     while left > 0 {
@@ -122,12 +125,13 @@ priv fn time_phases(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Pa
             timer.mark(mut p, base + 3 * i + k)
         }
         pass.end(mut encoder)
-        let _ = bcompute_gpu.submit(d, move encoder)?
+        queue.enqueue(d, move encoder)?
         base += 3 * n + 1
         left -= n
     }
-    bcompute_gpu.wait(d)?
+    queue.finish(d)?
     let elapsed = (std.perf.now_ns() - start).to_f64()
+    std.sys.Stdio.write_out("phases ${queue.summary()}")?
     let ticks = timer.ticks(d)?
     let unit = d.get_timestamp_period().to_f64() * 0.000001
     let rebin: Vec<f64> = []
