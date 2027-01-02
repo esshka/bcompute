@@ -5,6 +5,22 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [0.2.2] - 2027-01-02
+
+### Added
+
+- Use `Solver.snapshot_with_history` to read particles and material history together. `Solver.readback_stats` reports transfer counts and sizes.
+- Simulator and viewer benchmarks report timing distributions and support per-pass measurements with `--phases`.
+
+### Changed
+
+- Benchmarks keep two GPU submissions outstanding by default. Set `--in-flight 0` to restore unlimited queuing.
+- Repeated snapshots of unchanged solver state reuse previous readbacks. Live-field updates combine contiguous and overlapping writes.
+
+### Fixed
+
+- GPU timing now spans multiple query sets, including runs beyond 2,048 simulator batches or 1,024 viewer frames.
+
 ## [0.2.1] - 2027-01-01
 
 ### Fixed
