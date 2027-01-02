@@ -37,8 +37,33 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
     Solver.open_configured(d, plan, initial, field, switchable, integration, .None)?
 }
 
-/// Generate any custom module with plan.fit_tile(d.limits().max_compute_workgroup_storage_size)
-/// and pass that same plan here. A prebuilt shader cannot be retiled.
+// A custom callback can use shared memory alongside the tile. Match bgpu's
+// accounting for the single compute entry point, including per-global padding.
+priv fn check_custom_storage(module: bnaga.Module, limit: u32) fails { mpm.Invalid } {
+    if module.entry_points.len() != 1 {
+        fail mpm.Invalid { message: "custom transfer requires one entry point" }
+    }
+    let info = try { bnaga.validate(module, capabilities: bnaga.CAP_ALL)? } catch {
+        e => fail mpm.Invalid { message: "invalid custom transfer: ${e.report().message}" }
+    }
+    let .Some(layouts) = module.type_layouts() else {
+        fail mpm.Invalid { message: "cannot lay out custom transfer" }
+    }
+    let bytes = 0u64
+    for i in 0..module.globals.len() {
+        let g = module.globals[i]
+        if g.space is .WorkGroup && info.entry_points[0].global_uses[i] != 0 {
+            let size = layouts[g.ty.ix.to_u64()].size.to_u64()
+            bytes += (size + 15) / 16 * 16
+        }
+    }
+    if bytes > limit.to_u64() {
+        fail mpm.Invalid { message: "custom transfer requires $bytes workgroup bytes including callback storage, device grants $limit. Reserve callback storage before calling Plan.fit_tile" }
+    }
+}
+
+/// Fit the tile to the budget remaining after callback storage, then generate
+/// the custom transfer and pass that same plan here. A prebuilt shader cannot be retiled.
 pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
                               field: Option<view mpm.Field>, switchable: bool, integration: Integration,
                               move custom: Option<CustomTransfer>) -> Solver
@@ -49,10 +74,10 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
         fail bgpu.Error { kind: .Unavailable, message: "device missing features for ${opt.accumulation}" }
     }
     let limit = d.limits().max_compute_workgroup_storage_size
-    let fitted = plan.fit_tile(limit)?
-    if custom.is_some() && plan.tile_layout().kind != fitted.tile_layout().kind {
-        fail mpm.Invalid { message: "custom ${opt.accumulation} tile=${opt.tile} lanes=${opt.lanes} particles=${opt.particles} built for ${plan.tile_layout().bytes} workgroup bytes, device grants $limit. Generate with Plan.fit_tile first" }
-    }
+    let fitted = if custom is .Some(c) {
+        check_custom_storage(c.module, limit)?
+        plan
+    } else { plan.fit_tile(limit)? }
     // Each law has its own scale and copy count. Validate all of them
     // before allocating buffers or generating even the first pipeline.
     let variants: Vec<mpm.Plan> = []
