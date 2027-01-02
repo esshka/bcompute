@@ -1,0 +1,9 @@
+2027-01-02T02:01:24.089388+01:00 name, driver_version, uuid
+NVIDIA GeForce RTX 4080 SUPER, 621.47
+ blood 0.0.30 (#29ac5249, store vintage #0a10e4f8)
+ 3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]
+bin\old-sim.exe 2dc7ba34e9dd9f5349685efc60d48755abb48b5059409c2ab95be0896a0ebdef
+bin\old-viewer.exe f81afd4db9c19d886c4d4f5bce490743c2ebc623f761a2a52f4e1fba4897e248
+bin\sim.exe 7c7cbe6837dcc574867880068d5b8fd896cbb62dfbcb0be237a5abd72c7eaee0
+bin\viewer.exe 21951bbba3af8c55407aff9146b8ccc5f74bf01c9fad244bf8b5f350c8eb767c
+f6b3c4936ed88423bf0e228a41a14581978833b182d6203a08586e3d82d7809e  source.zip

@@ -1,0 +1,6 @@
+{"test": "test", "cmd": ["blood", "test", "pkg", "apps", "--release", "--timeout", "240", "--show-output"], "exit": 0}
+{"test": "check", "cmd": ["blood", "check"], "exit": 0}
+{"test": "lint", "cmd": ["blood", "lint", "pkg", "apps"], "exit": 0}
+{"test": "boundaries", "cmd": ["python", "bench/check_timing.py", "--sim", "../bin/sim.exe", "--viewer", "../bin/viewer.exe", "--phases"], "exit": 0}
+{"test": "build-probeA", "cmd": ["python", "-B", "../build_probe.py"], "exit": 0}
+{"test": "build-probeB", "cmd": ["python", "-B", "../build_probe.py"], "exit": 0}
