@@ -100,7 +100,7 @@ priv fn flush_node(mut k: bcompute.Kernel, local: bcompute.AtomicI, global: bcom
 // in its group's tile deposits the exact same integers directly into storage.
 priv fn tiled(mut k: bcompute.Kernel, plan: Plan, p: Deposit, i: bcompute.U32, global: bcompute.AtomicI) {
     let edge = plan.opt.tile + 2
-    let nodes = edge * edge * edge
+    let nodes = tile_nodes(plan.opt)
     let local = k.shared_accumulator("tile", 4 * nodes)
     let lane = k.local_lane()
     clear_words(mut k, local, lane, plan.opt.lanes, 4 * nodes)

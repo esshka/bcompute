@@ -1,0 +1,39 @@
+namespace bcompute_gpu
+
+test "timestamp pairs cross page boundaries without overflowing either query set" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let d = bgpu.Device.noop(required_features: bgpu_types.Features.TIMESTAMP_QUERY)?
+        defer d.close()
+        d.keep_errors()
+        let scope = bgpu.Scope.new()
+        defer scope.close(d)
+        let pairs = bgpu_types.QUERY_SET_MAX_QUERIES / 2
+        assert Timestamps.create(d, mut scope, 0).is_none()
+        assert Timestamps.create(d, mut scope, pairs).is_some()
+        let .Some(t) = Timestamps.create(d, mut scope, pairs + 1) else { return assert false }
+        let last = t.pair(pairs - 1)
+        assert last.query_set.count() == bgpu_types.QUERY_SET_MAX_QUERIES
+        assert last.beginning_of_pass_write_index == .Some(bgpu_types.QUERY_SET_MAX_QUERIES - 2)
+        assert last.end_of_pass_write_index == .Some(bgpu_types.QUERY_SET_MAX_QUERIES - 1)
+        let next = t.pair(pairs)
+        assert last.query_set != next.query_set && next.query_set.count() == 2
+        assert next.beginning_of_pass_write_index == .Some(0)
+        assert next.end_of_pass_write_index == .Some(1)
+        assert Timestamps.create(d, mut scope, 4096).is_some()
+        assert Timestamps.create(d, mut scope, 4097).is_none()
+        assert Timestamps.create(d, mut scope, std.u32.MAX).is_none()
+        assert d.take_errors().is_empty()
+    } }
+}
+
+test "a device without timestamp queries declines even one pass" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let d = bgpu.Device.noop()?
+        defer d.close()
+        d.keep_errors()
+        let scope = bgpu.Scope.new()
+        defer scope.close(d)
+        assert Timestamps.create(d, mut scope, 1).is_none()
+        assert d.take_errors().is_empty()
+    } }
+}

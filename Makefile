@@ -40,7 +40,9 @@ validate-spv: shaders
 check:
 	$(BLOOD) check
 	$(BLOOD) lint pkg apps
-	$(BLOOD) test pkg/mpm/pic/ir_tests.blood pkg/bcompute-gpu/timestamps.blood pkg/bcompute-gpu/queue.blood
+	$(BLOOD) test pkg/mpm/pic/ir_tests.blood pkg/mpm/tile_tests.blood \
+		pkg/bcompute-gpu/timestamps.blood pkg/bcompute-gpu/timestamps_tests.blood \
+		pkg/bcompute-gpu/queue.blood --skip-tag gpu
 
 # Optional hardware check. Exercise an incomplete group and the spatial permutation.
 compare: sim
@@ -49,6 +51,7 @@ compare: sim
 		./build/sim --material $$m -n 20003 --sphere --steps 600 --mode tiled --rebin 32 --dump build/$$m-tiled.ply; \
 		cmp build/$$m-direct.ply build/$$m-tiled.ply; \
 	done
+	$(BLOOD) test pkg/mpm-gpu/packed_tests.blood --release
 
 bench: sim
 	./build/sim --sphere --steps 1200 --repeat 5 $(ARGS)

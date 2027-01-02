@@ -37,7 +37,8 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
     Solver.open_configured(d, plan, initial, field, switchable, integration, .None)?
 }
 
-/// Configure a single material with an optional generated transport boundary.
+/// Generate any custom module with plan.fit_tile(d.limits().max_compute_workgroup_storage_size)
+/// and pass that same plan here. A prebuilt shader cannot be retiled.
 pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
                               field: Option<view mpm.Field>, switchable: bool, integration: Integration,
                               move custom: Option<CustomTransfer>) -> Solver
@@ -46,6 +47,22 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     let opt = plan.options()
     if !d.features().contains(required(opt.accumulation)) {
         fail bgpu.Error { kind: .Unavailable, message: "device missing features for ${opt.accumulation}" }
+    }
+    let limit = d.limits().max_compute_workgroup_storage_size
+    let fitted = plan.fit_tile(limit)?
+    if custom.is_some() && plan.tile_layout().kind != fitted.tile_layout().kind {
+        fail mpm.Invalid { message: "custom ${opt.accumulation} tile=${opt.tile} lanes=${opt.lanes} particles=${opt.particles} built for ${plan.tile_layout().bytes} workgroup bytes, device grants $limit. Generate with Plan.fit_tile first" }
+    }
+    // Each law has its own scale and copy count. Validate all of them
+    // before allocating buffers or generating even the first pipeline.
+    let variants: Vec<mpm.Plan> = []
+    if switchable {
+        for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
+            if material == opt.material { continue }
+            let next = opt
+            next.material = material
+            variants.push(mpm.Plan.new(next)?.fit_tile(limit)?)
+        }
     }
     if field is .Some(sdf) {
         if !sdf.covers(plan) { fail mpm.Invalid { message: "SDF dimensions or contact band incompatible with plan" } }
@@ -101,19 +118,13 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     }
     let slots = Slots { seed: seed_slots, grid: grid_slots, step: particle_slots, history, spares: move spares,
                         keep_mass: integration.keep_mass }
-    let programs: Vec<Program> = [compile_program(d, mut resources, plan, field, slots, move custom)?]
+    let programs: Vec<Program> = [compile_program(d, mut resources, fitted, field, slots, move custom)?]
     let original: Option<bgpu.Buffer> = .None
     if switchable || integration.cache_initial {
         original = .Some(resources.keep(d.create_buffer(label: "initial particles", size: particles.size(), usage: SRC | DST)))
     }
-    if switchable {
-        for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
-            if material == opt.material { continue }
-            let next = opt
-            next.material = material
-            let variant = mpm.Plan.new(next)?
-            programs.push(compile_program(d, mut resources, variant, field, slots, .None)?)
-        }
+    for variant in variants {
+        programs.push(compile_program(d, mut resources, variant, field, slots, .None)?)
     }
 
     // bgpu guarantees that a newly allocated storage buffer reads as zero.

@@ -195,8 +195,8 @@ Package {
 
 ## Verification and limits
 
-- `make check` checks the workspace, lints first-party packages and runs five CPU tests for PIC.
-- `make compare` compares two MLS accumulation paths on a GPU for all three materials with a partial final workgroup.
+- `make check` checks the workspace, lints first-party packages and tests PIC, tile storage, timestamp paging and queue limits without a physical GPU.
+- `make compare` compares MLS accumulation paths on a GPU for all three materials and runs the Packed transfer tests, including partial groups and material switches.
 - `blood test pkg/mpm-gpu/material_tests.blood --release` checks yield limits and history reset on the GPU.
 
 The MPM grid is dense and the static obstacle field is sparse. Relative volume is clamped to [0.5, 1.5] and velocity components to ±8 cells/s. At one million particles the i32 scale falls to 256, increasing quantization of small contributions. PLY is for inspection. Exact continuation also needs the seeded accumulator and material history. The presets are demonstrations without experimental calibration.

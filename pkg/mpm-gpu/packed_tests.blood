@@ -72,6 +72,42 @@ priv fn compare(opt: mpm.Options, steps: u32, rush: bool, mode: mpm.Accumulation
 }
 
 @tag("gpu")
+test "switchable packed transfers fit each material before compiling" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let needed = required(.Packed)
+        if !adapter.features().contains(needed) { return }
+        let d = adapter.request_device(required_features: needed)?
+        defer d.close()
+        d.keep_errors()
+        // Water needs four copies, the solids two. Start with a solid so
+        // that a secondary program, specifically, needs the fallback.
+        let p = mpm.Plan.new(particles: 600001, side: 64, tile: 6, rebin: 2, accumulation: .Packed, material: .Sand)?
+        let initial = p.drop_scene()
+        let s = Solver.open(d, p, initial, .None, true)?
+        defer s.close()
+        let limit = d.limits().max_compute_workgroup_storage_size
+        for material in [mpm.Material.Sand, mpm.Material.Water, mpm.Material.Snow] {
+            s.replay(material)?
+            let t = s.plan().tile_layout()
+            assert t.limit == limit && t.bytes <= limit
+            assert t.fallback == (material is .Water && limit < 16400)
+            let opt = s.plan().options()
+            opt.tile = 4
+            let control = Solver.open(d, mpm.Plan.new(opt)?, initial)?
+            defer control.close()
+            s.advance(8)?
+            control.advance(8)?
+            assert_same(s.snapshot()?, control.snapshot()?)
+            assert_same_history(s.plastic_state()?, control.plastic_state()?)
+        }
+    } }
+}
+
+@tag("gpu")
 test "packed replays restart from the original order" {
     provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
         let instance = bgpu.Instance.new()
