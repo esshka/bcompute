@@ -5,6 +5,17 @@ All notable changes for users of the packages in `pkg/`. They share one version.
 Versions follow [SemVer](https://semver.org). While the major version is 0, a breaking change
 raises the minor number and everything else raises the patch number.
 
+## [0.2.3] - 2027-01-02
+
+### Added
+
+- Use `Plan.fit_tile` to budget workgroup storage before generating a custom transfer. Inspect the chosen layout, size and fallback with `Plan.tile_layout()`.
+
+### Fixed
+
+- Packed transfers now include the 16-byte anchor in the storage check for each material. When packed copies exceed the device limit, the solver uses plain 32-bit sums and preserves tile size, scale, particle IDs and sorting order.
+- `Solver.open_configured` preserves the supplied custom tile layout and checks the combined tile and callback storage, including per-variable alignment, before allocating GPU buffers.
+
 ## [0.2.2] - 2027-01-02
 
 ### Added

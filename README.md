@@ -152,8 +152,8 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA
 All packages in this repository share one [SemVer](CHANGELOG.md) version. The two without GPU drivers install from Git.
 
 ```sh
-blood pkg add github:esshka/bcompute@v0.2.2 --path=pkg/bcompute
-blood pkg add github:esshka/bcompute@v0.2.2 --path=pkg/mpm
+blood pkg add github:esshka/bcompute@v0.2.3 --path=pkg/bcompute
+blood pkg add github:esshka/bcompute@v0.2.3 --path=pkg/mpm
 ```
 
 > [!IMPORTANT]
@@ -163,7 +163,7 @@ blood pkg add github:esshka/bcompute@v0.2.2 --path=pkg/mpm
 
 ```sh
 git submodule add https://github.com/esshka/bcompute vendor/bcompute
-git -C vendor/bcompute checkout v0.2.2
+git -C vendor/bcompute checkout v0.2.3
 git add vendor/bcompute
 ```
 
