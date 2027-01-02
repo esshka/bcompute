@@ -19,6 +19,8 @@ pub struct Viewer {
     pub phases: bool
     @cli.Command(help: "Disable GPU timestamps for a wall time control run")
     pub wall_only: bool
+    @cli.Command(default: "2", help: "Maximum outstanding benchmark submissions (0 for unlimited)")
+    pub in_flight: u32
     @cli.Command(default: "2", help: "Untimed frames before benchmark replay (0..256)")
     pub warmup: u32
     @cli.Command(help: "Remove the sphere")
@@ -51,15 +53,21 @@ priv fn open_scene(d: bgpu.Device, plan: mpm.Plan, scene: [mpm.Particle], a: Vie
     let replay = (!a.stream && a.snapshot.is_none()) || a.cycle != 0
     let solver = mpm_gpu.Solver.open(d, plan, scene, field, replay)?
     errdefer solver.close()
-    preroll(mut solver, a.steps)?
+    preroll(d, mut solver, a.steps, if a.benchmark { a.in_flight } else { 0u32 })?
     solver
 }
 
-priv fn preroll(mut solver: mpm_gpu.Solver, steps: u32) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+priv fn preroll(d: bgpu.Device, mut solver: mpm_gpu.Solver, steps: u32, limit: u32 = 0) needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
+    if limit != 0 && steps != 0 { bcompute_gpu.wait(d)? }
+    let queue = bcompute_gpu.Submissions.new(limit)
     let left = steps
     while left != 0 {
         let count = std.num.min(left, 32)
-        solver.advance(count)?
+        let encoder = d.create_command_encoder()
+        let pass = encoder.begin_compute_pass()
+        solver.record(mut pass, count)
+        pass.end(mut encoder)
+        queue.enqueue(d, move encoder)?
         left -= count
     }
 }

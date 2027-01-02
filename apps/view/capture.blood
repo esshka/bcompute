@@ -55,7 +55,7 @@ priv fn capture(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.
             if index != 0 {
                 let next = next_material(solver.plan().options().material)
                 solver.replay(next)?
-                preroll(mut solver, a.steps)?
+                preroll(d, mut solver, a.steps)?
             }
             if controls is .Some(old) {
                 let ui = old

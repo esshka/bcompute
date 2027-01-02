@@ -1,8 +1,8 @@
 namespace viewer
 
 // Same compute and draw calls as a live frame. Four ticks advance exactly
-// 1/60 s of simulation. Keep the host off the critical path until the end.
-priv fn render_frame(d: bgpu.Device, mut solver: mpm_gpu.Solver, r: Renderer,
+// 1/60 s of simulation.
+priv fn render_frame(mut queue: bcompute_gpu.Submissions, d: bgpu.Device, mut solver: mpm_gpu.Solver, r: Renderer,
                      target: bgpu.TextureView, depth: bgpu.TextureView, ui: Picker,
                      timer: Option<bcompute_gpu.Timestamps>, index: u32, mark: u32)
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
@@ -21,7 +21,7 @@ priv fn render_frame(d: bgpu.Device, mut solver: mpm_gpu.Solver, r: Renderer,
     } else {
         draw(r, mut encoder, target, depth, solver, .Some(ui), render, timer, mark)
     }
-    let _ = bcompute_gpu.submit(d, move encoder)?
+    queue.enqueue(d, move encoder)?
 }
 
 priv fn format_time(ms: f64) -> str { std.text.fmt_f64_fixed(ms, 3) }
@@ -106,18 +106,23 @@ priv fn benchmark(a: Viewer, d: bgpu.Device, mut scope: bgpu.Scope, mut solver: 
     // interior render marks per frame only for the detailed profile.
     let extra = if a.phases { 3 * frames } else { 0u32 }
     let timer = bcompute_gpu.Timestamps.for_marks(d, mut scope, 4 * frames + extra)
-    for i in 0..a.warmup { render_frame(d, mut solver, r, target, depth, ui, .None, i, 0)? }
+    let warm = bcompute_gpu.Submissions.new(a.in_flight)
+    if a.in_flight != 0 { bcompute_gpu.wait(d)? }
+    for i in 0..a.warmup { render_frame(mut warm, d, mut solver, r, target, depth, ui, .None, i, 0)? }
+    if a.in_flight != 0 && a.warmup != 0 { warm.finish(d)? }
     let material = solver.plan().options().material
     solver.replay(material)?
-    preroll(mut solver, a.steps)?
+    preroll(d, mut solver, a.steps, a.in_flight)?
     bcompute_gpu.wait(d)?
+    let queue = bcompute_gpu.Submissions.new(a.in_flight)
     let begin = std.perf.now_ns()
     for index in 0..frames {
         let mark = if a.phases { 4 * frames + 3 * index } else { 0u32 }
-        render_frame(d, mut solver, r, target, depth, ui, timer, index, mark)?
+        render_frame(mut queue, d, mut solver, r, target, depth, ui, timer, index, mark)?
     }
-    bcompute_gpu.wait(d)?
+    queue.finish(d)?
     let wall = (std.perf.now_ns() - begin).to_f64() * 0.000001 / frames.to_f64()
+    std.sys.Stdio.write_out(queue.summary())?
     let rate = std.text.fmt_f64_fixed(1000.0 / wall, 2)
     std.sys.Stdio.write_out("$frames offscreen frames  4 steps/frame  wall ${format_time(wall)} ms/frame  $rate frames/s\n")?
     std.sys.Stdio.write_out("warmup ${a.warmup} frames excluded  preroll ${a.steps} steps excluded\n")?

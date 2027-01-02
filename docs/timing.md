@@ -12,10 +12,23 @@ Both benchmarks use hardware timestamps when available. Omit `--phases` for norm
 
 The simulator excludes warm-up and resets before measuring. The viewer replays the scene and applies any requested preroll after warm-up. The wall clock starts after the queue drains and includes recording through the final wait. Query resolution, readback, sorting and output are outside that interval. Each query set holds at most 4,096 writes. Full sets resolve to consecutive 32 KiB regions of one buffer, with only the used tail reserved in the last set.
 
+## Outstanding submissions
+
+Both programs default to two outstanding submissions per measured run. Each submission holds one simulator batch or one offscreen frame. The CPU records the next command buffer, waits for the oldest submission ID when the ring is full, then submits. The final wait still drains the queue. The live window and capture paths keep their own synchronization.
+
+Use `--in-flight 0` to queue all work before the final wait. To compare depths, use fresh processes and rotate or reverse the order over multiple rounds. Keep the backend environment identical. For example, for each of water, sand and snow run the following with `N` set to 2, 4, 8, 16 and 0.
+
+```sh
+./build/sim --material "$material" -n 1000000 --side 128 --sphere --steps 3000 --batch 16 --in-flight "$N"
+./build/viewer --material "$material" -n 1000000 --side 128 --benchmark --frames 1024 --in-flight "$N"
+```
+
+`CPU in-flight` reports the configured cap. `waits` counts calls to wait for a slot, including already completed work. `total` and `max` measure elapsed host time in those calls, including resource retirement. `drain` separately times final waits. These durations overlap GPU execution and are already included in wall time. Counts and times accumulate across simulator repeats, with the ring emptied after each run. The extra phase run reports its own totals. Warm-up and preroll are excluded.
+
 ## Reading the output
 
 - Each series reports its sample count, median and nearest-rank p95 in milliseconds. The simulator's batch series pools all measured repeats and includes a short last batch. Its original GPU ms/step remains the median of whole-run averages.
-- Simulator `--phases` adds one reset run. Rebin, grid and transfer each contribute one interval per step. Rebin includes empty intervals on steps without regrouping, so use its mean for amortized cost. The additional run queues all batches before resolving. Use the `phases wall` line for its elapsed cost.
+- Simulator `--phases` adds one reset run. Rebin, grid and transfer each contribute one interval per step. Rebin includes empty intervals on steps without regrouping, so use its mean for amortized cost. The additional run uses the same submission limit and resolves timestamps after completion. Use the `phases wall` line for its elapsed cost.
 - The viewer reports compute, render and end-to-end GPU latency per frame. Completion cadence has one fewer sample than the frame count. It spans query sets. A single frame has no cadence.
 - Viewer `--phases` inserts three marks in the existing render pass. Floor includes initial setup, shadows and particles include their sphere draws, and selector includes the pass tail. Very small intervals include marker cost and timestamp quantization. Percentiles of the parts need not sum to the percentile of the total.
 

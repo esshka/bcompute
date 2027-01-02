@@ -33,6 +33,8 @@ pub struct Sim {
     pub phases: bool
     @cli.Command(help: "Disable GPU timestamps for a wall time control run")
     pub wall_only: bool
+    @cli.Command(default: "2", help: "Maximum outstanding benchmark submissions (0 for unlimited)")
+    pub in_flight: u32
     @cli.Command(help: "Output path for the final binary PLY point cloud")
     pub dump: Option<str>
     @cli.Command(help: "Output path for the initial particles, for external benchmarks")
