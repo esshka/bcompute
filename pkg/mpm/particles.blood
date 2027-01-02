@@ -120,5 +120,5 @@ pub fn Plan.tune_drop(p: Plan, sphere: bool, horizon: u32 = std.u32.MAX) -> Plan
     let opt = p.opt
     opt.rebin = 32
     opt.rebin_delay = delay
-    Plan { opt, scale: p.scale }
+    Plan { opt, scale: p.scale, tile: p.tile }
 }

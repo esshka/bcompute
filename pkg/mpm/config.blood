@@ -46,10 +46,25 @@ pub fn Material.parse(name: str) -> Material fails { Invalid } {
 
 pub struct Invalid { pub message: str }
 
+/// Local representation only. Plain sums in Packed still use sparse blocks,
+/// subgroup election, stable IDs and physical sorting.
+@derive(Copy, Eq, Show) pub enum TileKind { Direct, Plain, Packed }
+
+@derive(Copy) pub struct TileLayout {
+    pub kind: TileKind
+    pub copies: u32
+    /// Workgroup bytes including the anchor and per-variable alignment.
+    pub bytes: u32
+    pub limit: u32
+    /// True only when packed sums were safe but too large for the device.
+    pub fallback: bool = false
+}
+
 /// Only validated, overflow-safe dimensions reach the shader builder.
 @derive(Copy) pub struct Plan {
     priv opt: Options
     priv scale: f32
+    priv tile: TileLayout
 }
 
 pub fn Plan.new(opt: Options = Options {}) -> Plan fails { Invalid } {
@@ -81,8 +96,46 @@ pub fn Plan.new(opt: Options = Options {}) -> Plan fails { Invalid } {
     let limit = (2147483647.0f64 / opt.particles.to_f64() - 14.0) / contribution_bound(opt)
     let scale = 1.0f32
     while scale < 4194304.0 && 2.0 * scale.to_f64() <= limit { scale *= 2.0 }
-    Plan { opt, scale }
+    Plan { opt, scale, tile: choose_tile(opt, scale, std.u32.MAX) }
 }
+
+priv fn tile_nodes(opt: Options) -> u32 {
+    let edge = opt.tile + 2
+    edge * edge * edge
+}
+
+// bgpu rounds each workgroup variable separately to 16 bytes. Both
+// tile_origin and elect publish one vec4 alongside the atomic array.
+priv fn tile_bytes(words: u32) -> u32 { (words * 4 + 15) / 16 * 16 + 16 }
+
+priv fn choose_tile(opt: Options, scale: f32, limit: u32) -> TileLayout {
+    if !opt.accumulation.local() { return TileLayout { kind: .Direct, copies: 0, bytes: 0, limit } }
+    let nodes = tile_nodes(opt)
+    let plain = TileLayout { kind: .Plain, copies: 1, bytes: tile_bytes(4 * nodes), limit }
+    if opt.accumulation is .Packed {
+        if packed_copies(opt, scale) is .Some(copies) {
+            let bytes = tile_bytes(2 * nodes * copies)
+            if bytes <= limit || bytes <= plain.bytes {
+                return TileLayout { kind: .Packed, copies, bytes, limit }
+            }
+            plain.fallback = true
+        }
+    }
+    plain
+}
+
+/// Fit before generating a custom transfer. Plan.new has no device limit.
+pub fn Plan.fit_tile(p: Plan, limit: u32) -> Plan fails { Invalid } {
+    if p.tile.limit == limit { return p }
+    let o = p.opt
+    let tile = choose_tile(o, p.scale, limit)
+    if tile.bytes > limit {
+        fail Invalid { message: "${o.accumulation} ${o.material} tile=${o.tile} lanes=${o.lanes} particles=${o.particles} requires ${tile.bytes} workgroup bytes including anchor, device grants $limit" }
+    }
+    Plan { opt: o, scale: p.scale, tile }
+}
+
+pub fn Plan.tile_layout(p: Plan) -> TileLayout { p.tile }
 
 // Largest contribution of one particle to one momentum component of a node.
 priv fn contribution_bound(opt: Options) -> f64 {

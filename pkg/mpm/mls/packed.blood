@@ -22,11 +22,11 @@ priv const MAX_COPIES: u32 = 4
 /// Copies of the tile needed to keep every sum within 16 bits, if few enough.
 /// Each copy only collects lanes / copies particles. The bounds are those of
 /// docs/design.md. Mass stays below 27/64 and never decides.
-priv fn packed_copies(p: Plan) -> Option<u32> {
-    let each = p.scale.to_f64() * contribution_bound(p.opt) + 14.0
+priv fn packed_copies(opt: Options, scale: f32) -> Option<u32> {
+    let each = scale.to_f64() * contribution_bound(opt) + 14.0
     let copies = 1u32
     while copies <= MAX_COPIES {
-        if (p.opt.lanes / copies).to_f64() * each < FIELD { return .Some(copies) }
+        if (opt.lanes / copies).to_f64() * each < FIELD { return .Some(copies) }
         copies *= 2
     }
     .None
@@ -167,12 +167,13 @@ priv fn elect(mut k: bcompute.Kernel, p: Plan, s: Stencil, edge: u32, lane: bcom
 priv fn packed(mut k: bcompute.Kernel, p: Plan, d: Deposit, i: bcompute.U32, global: bcompute.AtomicI,
                blocks: bcompute.AtomicU) {
     let edge = p.opt.tile + 2
-    let nodes = edge * edge * edge
+    let nodes = tile_nodes(p.opt)
     let lanes = p.opt.lanes
     let lane = k.local_lane()
-    // Small scenes have a finer scale whose sums exceed 16 bits. They keep
-    // one word per component.
-    let tile = if packed_copies(p) is .Some(copies) {
+    // Both targets receive the same rounded integers. Only their local
+    // encoding changes when the sums or their copies do not fit.
+    let tile = if p.tile.kind is .Packed {
+        let copies = p.tile.copies
         let t = packed_tile(mut k, lane, nodes, copies)
         clear_words(mut k, t.words, lane, lanes, t.size * copies)
         Target.Packed(t)

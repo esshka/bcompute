@@ -1,0 +1,56 @@
+namespace mpm
+
+// Measure the emitted workgroup globals independently of the planner.
+priv fn check_tile(p: Plan, expected: u32) {
+    let module = p.g2p2g()
+    let .Some(layouts) = module.type_layouts() else { return assert false }
+    let bytes = 0u32
+    for g in module.globals {
+        if g.space is .WorkGroup {
+            let size = layouts[g.ty.ix.to_u64()].size
+            bytes += (size + 15) / 16 * 16
+        }
+    }
+    assert bytes == expected && bytes == p.tile_layout().bytes
+}
+
+test "tile budget includes the anchor and falls back only when necessary" {
+    let p = Plan.new(particles: 600001, tile: 6, accumulation: .Packed, rebin: 6)?
+    let result = try p.fit_tile(8207)
+    let .Err(e) = move result else { return assert false }
+    assert e.message.contains("8208") && e.message.contains("8207")
+    for limit in [8208u32, 16384, 16399, 16400] {
+        let fitted = p.fit_tile(limit)?
+        let t = fitted.tile_layout()
+        assert t.limit == limit && fitted.scale() == p.scale()
+        assert fitted.options().tile == 6 && fitted.moves_records()
+        assert fitted.options().accumulation is .Packed && fitted.options().rebin == 6
+        if limit < 16400 {
+            assert t.kind is .Plain && t.fallback && t.copies == 1
+            check_tile(fitted, 8208)
+        } else {
+            assert t.kind is .Packed && !t.fallback && t.copies == 4
+            check_tile(fitted, 16400)
+        }
+    }
+}
+
+test "tile storage follows the material and the emitted transfer mode" {
+    for mode in [Accumulation.Tiled, Accumulation.Subgroup, Accumulation.Packed] {
+        let p = Plan.new(tile: 6, accumulation: mode)?
+        let too_small = try p.fit_tile(8207)
+        assert too_small.is_err()
+        let plain = p.fit_tile(8208)?
+        assert plain.tile_layout().kind is .Plain && !plain.tile_layout().fallback
+        check_tile(plain, 8208)
+    }
+    for mode in [Accumulation.Fixed, Accumulation.Float] {
+        check_tile(Plan.new(accumulation: mode)?.fit_tile(0)?, 0)
+    }
+    for material in [Material.Sand, Material.Snow] {
+        let p = Plan.new(particles: 600001, tile: 6, accumulation: .Packed, material: material)?
+        let fitted = p.fit_tile(8208)?
+        assert fitted.tile_layout().copies == 2 && !fitted.tile_layout().fallback
+        check_tile(fitted, 8208)
+    }
+}

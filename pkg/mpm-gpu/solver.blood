@@ -37,7 +37,33 @@ pub fn Solver.open(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
     Solver.open_configured(d, plan, initial, field, switchable, integration, .None)?
 }
 
-/// Configure a single material with an optional generated transport boundary.
+// A custom callback can use shared memory alongside the tile. Match bgpu's
+// accounting for the single compute entry point, including per-global padding.
+priv fn check_custom_storage(module: bnaga.Module, limit: u32) fails { mpm.Invalid } {
+    if module.entry_points.len() != 1 {
+        fail mpm.Invalid { message: "custom transfer requires one entry point" }
+    }
+    let info = try { bnaga.validate(module, capabilities: bnaga.CAP_ALL)? } catch {
+        e => fail mpm.Invalid { message: "invalid custom transfer: ${e.report().message}" }
+    }
+    let .Some(layouts) = module.type_layouts() else {
+        fail mpm.Invalid { message: "cannot lay out custom transfer" }
+    }
+    let bytes = 0u64
+    for i in 0..module.globals.len() {
+        let g = module.globals[i]
+        if g.space is .WorkGroup && info.entry_points[0].global_uses[i] != 0 {
+            let size = layouts[g.ty.ix.to_u64()].size.to_u64()
+            bytes += (size + 15) / 16 * 16
+        }
+    }
+    if bytes > limit.to_u64() {
+        fail mpm.Invalid { message: "custom transfer requires $bytes workgroup bytes including callback storage, device grants $limit. Reserve callback storage before calling Plan.fit_tile" }
+    }
+}
+
+/// Fit the tile to the budget remaining after callback storage, then generate
+/// the custom transfer and pass that same plan here. A prebuilt shader cannot be retiled.
 pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Particle],
                               field: Option<view mpm.Field>, switchable: bool, integration: Integration,
                               move custom: Option<CustomTransfer>) -> Solver
@@ -46,6 +72,22 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     let opt = plan.options()
     if !d.features().contains(required(opt.accumulation)) {
         fail bgpu.Error { kind: .Unavailable, message: "device missing features for ${opt.accumulation}" }
+    }
+    let limit = d.limits().max_compute_workgroup_storage_size
+    let fitted = if custom is .Some(c) {
+        check_custom_storage(c.module, limit)?
+        plan
+    } else { plan.fit_tile(limit)? }
+    // Each law has its own scale and copy count. Validate all of them
+    // before allocating buffers or generating even the first pipeline.
+    let variants: Vec<mpm.Plan> = []
+    if switchable {
+        for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
+            if material == opt.material { continue }
+            let next = opt
+            next.material = material
+            variants.push(mpm.Plan.new(next)?.fit_tile(limit)?)
+        }
     }
     if field is .Some(sdf) {
         if !sdf.covers(plan) { fail mpm.Invalid { message: "SDF dimensions or contact band incompatible with plan" } }
@@ -101,19 +143,13 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     }
     let slots = Slots { seed: seed_slots, grid: grid_slots, step: particle_slots, history, spares: move spares,
                         keep_mass: integration.keep_mass }
-    let programs: Vec<Program> = [compile_program(d, mut resources, plan, field, slots, move custom)?]
+    let programs: Vec<Program> = [compile_program(d, mut resources, fitted, field, slots, move custom)?]
     let original: Option<bgpu.Buffer> = .None
     if switchable || integration.cache_initial {
         original = .Some(resources.keep(d.create_buffer(label: "initial particles", size: particles.size(), usage: SRC | DST)))
     }
-    if switchable {
-        for material in [mpm.Material.Water, mpm.Material.Sand, mpm.Material.Snow] {
-            if material == opt.material { continue }
-            let next = opt
-            next.material = material
-            let variant = mpm.Plan.new(next)?
-            programs.push(compile_program(d, mut resources, variant, field, slots, .None)?)
-        }
+    for variant in variants {
+        programs.push(compile_program(d, mut resources, variant, field, slots, .None)?)
     }
 
     // bgpu guarantees that a newly allocated storage buffer reads as zero.

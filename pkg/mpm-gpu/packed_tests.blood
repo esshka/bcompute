@@ -71,6 +71,101 @@ priv fn compare(opt: mpm.Options, steps: u32, rush: bool, mode: mpm.Accumulation
     assert_same_history(a.history, b.history)
 }
 
+priv fn custom_step(p: mpm.Plan, count: u32, tails: bool = false) -> CustomTransfer {
+    let module = p.g2p2g_with(.None) { mut k, id, value =>
+        let scratch = k.shared4("scratch", count)
+        let lane = k.local_lane()
+        let point = k.vec4(value.position, value.volume)
+        k.store4(scratch.output, lane, point)
+        if tails {
+            let a = k.shared_u("a", 33)
+            let b = k.shared_u("b", 33)
+            k.store_u(a.output, lane, id)
+            k.store_u(b.output, lane, id)
+        }
+        value.clone()
+    }
+    CustomTransfer { module: move module, extra: [] }
+}
+
+@tag("gpu")
+test "custom packed transfer preserves the tile budget and checks all shared storage" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let needed = required(.Packed)
+        if !adapter.features().contains(needed) || adapter.limits().max_compute_workgroup_storage_size < 32768 { return }
+        let limits = bgpu_types.Limits { max_compute_workgroup_storage_size: 32768 }
+        let d = adapter.request_device(required_features: needed, required_limits: limits)?
+        defer d.close()
+        d.keep_errors()
+        let p = mpm.Plan.new(particles: 600001, side: 64, lanes: 32, tile: 6, rebin: 6, accumulation: .Packed)?
+        let fitted = p.fit_tile(16384)?
+        let initial = p.drop_scene()
+        // 8,208 tile bytes + 16,384 callback bytes fit. Refitting would use 16,400 + 16,384.
+        let s = Solver.open_configured(d, fitted, initial, .None, false, Integration {}, .Some(custom_step(fitted, 1024)))?
+        defer s.close()
+        let t = s.plan().tile_layout()
+        assert t.kind is .Plain && t.bytes == 8208 && t.limit == 16384 && t.fallback
+        let control = Solver.open(d, p, initial)?
+        defer control.close()
+        assert control.plan().tile_layout().bytes == 16400
+        s.advance(8)?
+        control.advance(8)?
+        assert_same(s.snapshot()?, control.snapshot()?)
+        // The full tile overflows with the same callback. Separately, two
+        // 132-byte arrays each need 144 bytes, even with the smaller tile.
+        for tails in [false, true] {
+            let plan = if tails { fitted } else { p }
+            let custom = custom_step(plan, if tails { 1518 } else { 1024 }, tails)
+            let message = try {
+                let bad = Solver.open_configured(d, plan, initial, .None, false, Integration {}, .Some(move custom))?
+                bad.close()
+                ""
+            } catch { mpm.Invalid { message } => message, _ => ? }
+            assert message.contains("32784") && message.contains("32768")
+        }
+    } }
+}
+
+@tag("gpu")
+test "switchable packed transfers fit each material before compiling" {
+    provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
+        let instance = bgpu.Instance.new()
+        defer instance.close()
+        let adapter = instance.request_adapter(power_preference: .HighPerformance)?
+        defer adapter.close()
+        let needed = required(.Packed)
+        if !adapter.features().contains(needed) { return }
+        let d = adapter.request_device(required_features: needed)?
+        defer d.close()
+        d.keep_errors()
+        // Water needs four copies, the solids two. Start with a solid so
+        // that a secondary program, specifically, needs the fallback.
+        let p = mpm.Plan.new(particles: 600001, side: 64, tile: 6, rebin: 2, accumulation: .Packed, material: .Sand)?
+        let initial = p.drop_scene()
+        let s = Solver.open(d, p, initial, .None, true)?
+        defer s.close()
+        let limit = d.limits().max_compute_workgroup_storage_size
+        for material in [mpm.Material.Sand, mpm.Material.Water, mpm.Material.Snow] {
+            s.replay(material)?
+            let t = s.plan().tile_layout()
+            assert t.limit == limit && t.bytes <= limit
+            assert t.fallback == (material is .Water && limit < 16400)
+            let opt = s.plan().options()
+            opt.tile = 4
+            let control = Solver.open(d, mpm.Plan.new(opt)?, initial)?
+            defer control.close()
+            s.advance(8)?
+            control.advance(8)?
+            assert_same(s.snapshot()?, control.snapshot()?)
+            assert_same_history(s.plastic_state()?, control.plastic_state()?)
+        }
+    } }
+}
+
 @tag("gpu")
 test "packed replays restart from the original order" {
     provide { std.Unsafe } { provide { bgpu.Gpu, std.Log.Null } {
