@@ -90,6 +90,7 @@ NVIDIA adapters default to [packed transfers](docs/design.md#packed-transfers). 
 | Try 100,000 particles | `./build/viewer -n 100000 --side 64` |
 | Start paused without the sphere | `./build/viewer --flat --paused` |
 | Time physics and rendering | `./build/viewer --benchmark -n 1000000 --side 128 --material snow` |
+| [Profile GPU draws](docs/timing.md) | `./build/viewer --benchmark --phases --warmup 2 --frames 1025` |
 | Time the sphere drop | `./build/sim --sphere --steps 1200 --repeat 5` |
 | Save positions and velocities | `./build/sim --sphere --steps 720 --dump build/drop.ply` |
 | Capture a frame with controls | `./build/viewer --controls --material sand --steps 780 --snapshot build/drop.ppm` |
@@ -140,6 +141,7 @@ On Metal, `auto` selects `subgroup` when supported and `tiled` otherwise. NVIDIA
 | `--mode float` | Direct f32 additions with `SHADER_FLOAT32_ATOMIC` |
 | `--lanes` · `--tile` | Group width and tile size before adding two neighbors per axis |
 | `--phases` | Time rebinning, grid and transfer passes in one more run |
+| `--wall-only` | Disable GPU timestamps for an [overhead comparison](docs/timing.md) |
 | `--batch` · `--warmup` · `--repeat` | Steps per command buffer, warmup steps and runs with reset |
 
 </details>

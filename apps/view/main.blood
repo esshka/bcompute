@@ -15,6 +15,12 @@ pub struct Viewer {
     pub controls: bool
     @cli.Command(help: "Time 4 steps plus rendering per offscreen frame (750 frames by default)")
     pub benchmark: bool
+    @cli.Command(help: "Time floor, shadows, particles and selector separately in --benchmark")
+    pub phases: bool
+    @cli.Command(help: "Disable GPU timestamps for a wall time control run")
+    pub wall_only: bool
+    @cli.Command(default: "2", help: "Untimed frames before benchmark replay (0..256)")
+    pub warmup: u32
     @cli.Command(help: "Remove the sphere")
     pub flat: bool
     @cli.Command(help: "Use the original regular lattice instead of stratified samples")
@@ -66,6 +72,11 @@ priv fn run(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.S
     if a.stream && (a.frames == 0 || a.snapshot.is_some()) {
         fail mpm.Invalid { message: "--stream requires --frames and excludes --snapshot" }
     }
+    if (a.phases || a.wall_only) && !a.benchmark {
+        fail mpm.Invalid { message: "--phases and --wall-only require --benchmark" }
+    }
+    if a.wall_only && a.phases { fail mpm.Invalid { message: "--wall-only excludes --phases" } }
+    if a.benchmark && a.warmup > 256 { fail mpm.Invalid { message: "warmup must be in 0..256" } }
     if a.benchmark && (a.stream || a.snapshot.is_some() || a.cycle != 0 || a.frames > 2048) {
         fail mpm.Invalid { message: "--benchmark requires a single material, up to 2048 frames, no recording" }
     }

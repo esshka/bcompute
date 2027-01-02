@@ -11,7 +11,14 @@ priv fn capture(a: Viewer) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, bgpu.
     let plan = make_plan(a, adapter)?
     let features = mpm_gpu.required(plan.options().accumulation)
     let stamp = bgpu_types.Features.TIMESTAMP_QUERY
-    if a.benchmark && adapter.features().contains(stamp) { features = features.union(stamp) }
+    if a.benchmark && !a.wall_only && adapter.features().contains(stamp) { features = features.union(stamp) }
+    if a.phases {
+        let marks = bgpu_types.Features.TIMESTAMP_QUERY_INSIDE_PASSES
+        if !features.contains(stamp) || !adapter.features().contains(marks) {
+            fail bgpu.Error { kind: .Unavailable, message: "--phases needs timestamps inside passes" }
+        }
+        features = features.union(marks)
+    }
     let d = adapter.request_device(required_features: features)?
     defer d.close()
     d.keep_errors()

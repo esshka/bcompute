@@ -40,7 +40,7 @@ validate-spv: shaders
 check:
 	$(BLOOD) check
 	$(BLOOD) lint pkg apps
-	$(BLOOD) test pkg/mpm/pic/ir_tests.blood
+	$(BLOOD) test pkg/mpm/pic/ir_tests.blood pkg/bcompute-gpu/timestamps.blood
 
 # Optional hardware check. Exercise an incomplete group and the spatial permutation.
 compare: sim

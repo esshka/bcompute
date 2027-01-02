@@ -1,40 +1,104 @@
 namespace bcompute_gpu
 
-/// Timestamp pairs around compute or graphics passes. Resolve once after
-/// the timed submissions. The caller retains the scope until readback.
+// One logical timeline. Full sets have an even size (pairs stay together)
+// and their byte length is a multiple of QUERY_RESOLVE_BUFFER_ALIGNMENT.
+priv const PAGE: u32 = bgpu_types.QUERY_SET_MAX_QUERIES
+
+// Four pages cover the largest CLI profile (4096 one-step batches).
+// Store the handles inline to preserve the public Copy contract.
 @derive(Copy) pub struct Timestamps {
-    priv queries: bgpu.QuerySet
+    priv sets: [bgpu.QuerySet; 4]
     priv buffer: bgpu.Buffer
     priv count: u32
 }
 
+/// Reserve one pair per pass. Keep the scope alive through readback.
 pub fn Timestamps.create(d: bgpu.Device, mut scope: bgpu.Scope, passes: u32) -> Option<Timestamps>
     needs { bgpu.Gpu, std.Log } {
-    if passes == 0 || passes > 4096 || !d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY) {
+    if passes > 4096 { return .None }
+    Timestamps.for_marks(d, mut scope, 2 * passes)
+}
+
+/// Raw writes for up to 4096 steps with four marks per step.
+pub fn Timestamps.for_marks(d: bgpu.Device, mut scope: bgpu.Scope, count: u32) -> Option<Timestamps>
+    needs { bgpu.Gpu, std.Log } {
+    if count == 0 || count > 4 * PAGE || !d.features().contains(bgpu_types.Features.TIMESTAMP_QUERY) {
         return .None
     }
-    let count = 2 * passes
-    let queries = scope.keep(d.create_query_set(ty: .Timestamp, count: count))
+    let first = scope.keep(d.create_query_set(ty: .Timestamp, count: std.num.min(count, PAGE)))
+    let sets = [first; 4]
+    for page in 1..page_count(count) {
+        let n = std.num.min(count - page * PAGE, PAGE)
+        sets[page.to_u64()] = scope.keep(d.create_query_set(ty: .Timestamp, count: n))
+    }
     let buffer = scope.keep(d.create_buffer(size: count.to_u64() * 8,
         usage: bgpu_types.BufferUsages.COPY_SRC | bgpu_types.BufferUsages.QUERY_RESOLVE))
-    .Some(Timestamps { queries, buffer, count })
+    .Some(Timestamps { sets, buffer, count })
+}
+
+priv fn page_count(count: u32) -> u32 { (count + PAGE - 1) / PAGE }
+
+priv fn slot(t: Timestamps, index: u32) -> (bgpu.QuerySet, u32) {
+    assert index < t.count
+    (t.sets[(index / PAGE).to_u64()], index % PAGE)
 }
 
 pub fn Timestamps.pair(t: Timestamps, index: u32) -> bgpu.PassTimestampWrites {
     assert index < t.count / 2
-    bgpu.PassTimestampWrites { query_set: t.queries, beginning_of_pass_write_index: .Some(2 * index),
-                               end_of_pass_write_index: .Some(2 * index + 1) }
+    let q = slot(t, 2 * index)
+    bgpu.PassTimestampWrites { query_set: q.0, beginning_of_pass_write_index: .Some(q.1),
+                               end_of_pass_write_index: .Some(q.1 + 1) }
 }
 
-/// One query inside a pass. Requires TIMESTAMP_QUERY_INSIDE_PASSES.
+/// Inside-pass writes require TIMESTAMP_QUERY_INSIDE_PASSES.
 pub fn Timestamps.mark(t: Timestamps, mut pass: bgpu.ComputePass, index: u32) {
-    assert index < t.count
-    pass.write_timestamp(t.queries, index)
+    let q = slot(t, index)
+    pass.write_timestamp(q.0, q.1)
+}
+
+pub fn Timestamps.render_mark(t: Timestamps, mut pass: bgpu.RenderPass, index: u32) {
+    let q = slot(t, index)
+    pass.write_timestamp(q.0, q.1)
 }
 
 pub fn Timestamps.ticks(t: Timestamps, d: bgpu.Device) -> Vec<u64> needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let encoder = d.create_command_encoder()
-    encoder.resolve_query_set(t.queries, 0..t.count.to_u64(), t.buffer, 0)
+    let offset = 0u64
+    for page in 0..page_count(t.count) {
+        let set = t.sets[page.to_u64()]
+        let n = set.count().to_u64()
+        encoder.resolve_query_set(set, 0..n, t.buffer, offset)
+        offset += 8 * n
+    }
     let _ = submit(d, move encoder)?
-    bgpu.to_u64s(d.download_buffer(t.buffer)?)
+    let ticks = bgpu.to_u64s(d.download_buffer(t.buffer)?)
+    if ticks.len() != t.count.to_u64() {
+        fail bgpu.Error { kind: .Unavailable, message: "expected ${t.count} GPU timestamps, got ${ticks.len()}" }
+    }
+    ticks
+}
+
+/// Summarize a measured series in milliseconds, using nearest-rank p95.
+pub fn timing_summary(label: str, mut samples: Vec<f64>) -> str {
+    let n = samples.len()
+    assert n > 0
+    samples.sort()
+    let median = std.text.fmt_f64_fixed(std.perf.stats.median_sorted(samples), 6)
+    let p95 = std.text.fmt_f64_fixed(samples[n - 1 - n / 20], 6)
+    "GPU $label samples $n  median $median ms  p95 $p95 ms\n"
+}
+
+test "query pages fit whole pairs and resolve at aligned offsets" {
+    assert PAGE % 2 == 0
+    assert PAGE.to_u64() * 8 % bgpu_types.QUERY_RESOLVE_BUFFER_ALIGNMENT == 0
+    assert page_count(PAGE - 2) == 1
+    assert page_count(PAGE) == 1
+    assert page_count(PAGE + 2) == 2
+    assert page_count(4096 * 4) == 4
+}
+
+test "timing summary uses the midpoint and nearest-rank p95" {
+    let samples: Vec<f64> = []
+    for i in 0..20 { samples.push((20 - i).to_f64()) }
+    assert timing_summary("test", mut samples) == "GPU test samples 20  median 10.500000 ms  p95 19.000000 ms\n"
 }

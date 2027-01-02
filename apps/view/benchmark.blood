@@ -4,7 +4,7 @@ namespace viewer
 // 1/60 s of simulation. Keep the host off the critical path until the end.
 priv fn render_frame(d: bgpu.Device, mut solver: mpm_gpu.Solver, r: Renderer,
                      target: bgpu.TextureView, depth: bgpu.TextureView, ui: Picker,
-                     timer: Option<bcompute_gpu.Timestamps>, index: u32)
+                     timer: Option<bcompute_gpu.Timestamps>, index: u32, mark: u32)
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let compute: Option<bgpu.PassTimestampWrites> = .None
     let render: Option<bgpu.PassTimestampWrites> = .None
@@ -16,17 +16,27 @@ priv fn render_frame(d: bgpu.Device, mut solver: mpm_gpu.Solver, r: Renderer,
     let pass = encoder.begin_compute_pass(timestamp_writes: compute)
     solver.record(mut pass, 4)
     pass.end(mut encoder)
-    draw(r, mut encoder, target, depth, solver, .Some(ui), render)
+    if mark == 0 {
+        draw(r, mut encoder, target, depth, solver, .Some(ui), render)
+    } else {
+        draw(r, mut encoder, target, depth, solver, .Some(ui), render, timer, mark)
+    }
     let _ = bcompute_gpu.submit(d, move encoder)?
 }
 
 priv fn format_time(ms: f64) -> str { std.text.fmt_f64_fixed(ms, 3) }
 
-priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
+priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps, frames: u64, phases: bool)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, std.sys.IoError } {
     let ticks = timer.ticks(d)?
     let ms = d.get_timestamp_period().to_f64() * 0.000001
-    let frames = ticks.len() / 4
+    let physics: Vec<f64> = []
+    let graphics: Vec<f64> = []
+    let latency: Vec<f64> = []
+    let floor: Vec<f64> = []
+    let shadows: Vec<f64> = []
+    let particles: Vec<f64> = []
+    let selector: Vec<f64> = []
     let compute = 0.0f64
     let render = 0.0f64
     let intervals: Vec<f64> = Vec.with_capacity(frames)
@@ -38,14 +48,28 @@ priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
         let b = ticks[4*i+1]
         let c = ticks[4*i+2]
         let e = ticks[4*i+3]
-        if a >= b || c >= e || e <= a || e <= previous {
-            std.sys.Stdio.write_out("GPU timestamp pairs unavailable, use wall timing\n")?
-            return
+        if a == 0 || a >= b || c == 0 || c >= e || e <= a || e <= previous {
+            fail bgpu.Error { kind: .Unavailable, message: "invalid GPU timestamps at frame $i" }
         }
-        let total = (e-a).to_f64() * ms
-        compute += (b-a).to_f64() * ms
-        render += (e-c).to_f64() * ms
-        elapsed += total
+        if phases {
+            let base = 4 * frames + 3 * i
+            let f = ticks[base]
+            let s = ticks[base + 1]
+            let p = ticks[base + 2]
+            if f < c || s < f || p < s || e < p {
+                fail bgpu.Error { kind: .Unavailable, message: "invalid render timestamps at frame $i" }
+            }
+            floor.push((f - c).to_f64() * ms)
+            shadows.push((s - f).to_f64() * ms)
+            particles.push((p - s).to_f64() * ms)
+            selector.push((e - p).to_f64() * ms)
+        }
+        physics.push((b - a).to_f64() * ms)
+        graphics.push((e - c).to_f64() * ms)
+        latency.push((e - a).to_f64() * ms)
+        compute += physics[i]
+        render += graphics[i]
+        elapsed += latency[i]
         // Metal can overlap one frame's fragments with the next compute
         // pass. Completion cadence and per-frame latency are distinct.
         if i != 0 {
@@ -57,6 +81,15 @@ priv fn breakdown(d: bgpu.Device, timer: bcompute_gpu.Timestamps)
     }
     let n = frames.to_f64()
     std.sys.Stdio.write_out("GPU mean compute ${format_time(compute/n)} ms  render ${format_time(render/n)} ms  latency ${format_time(elapsed/n)} ms\n")?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("compute", mut physics))?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("render", mut graphics))?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("latency", mut latency))?
+    if phases {
+        std.sys.Stdio.write_out(bcompute_gpu.timing_summary("floor", mut floor))?
+        std.sys.Stdio.write_out(bcompute_gpu.timing_summary("shadow", mut shadows))?
+        std.sys.Stdio.write_out(bcompute_gpu.timing_summary("particles", mut particles))?
+        std.sys.Stdio.write_out(bcompute_gpu.timing_summary("selector", mut selector))?
+    }
     if intervals.is_empty() { return }
     intervals.sort()
     let count = intervals.len()
@@ -69,19 +102,30 @@ priv fn benchmark(a: Viewer, d: bgpu.Device, mut scope: bgpu.Scope, mut solver: 
                   r: Renderer, target: bgpu.TextureView, depth: bgpu.TextureView, ui: Picker)
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
     let frames = if a.frames == 0 { 750u32 } else { a.frames }
-    let timer = bcompute_gpu.Timestamps.create(d, mut scope, 2 * frames)
-    for i in 0..2u32 { render_frame(d, mut solver, r, target, depth, ui, .None, i)? }
+    // Store pairs first so they never straddle query sets. Append three
+    // interior render marks per frame only for the detailed profile.
+    let extra = if a.phases { 3 * frames } else { 0u32 }
+    let timer = bcompute_gpu.Timestamps.for_marks(d, mut scope, 4 * frames + extra)
+    for i in 0..a.warmup { render_frame(d, mut solver, r, target, depth, ui, .None, i, 0)? }
     let material = solver.plan().options().material
     solver.replay(material)?
     preroll(mut solver, a.steps)?
     bcompute_gpu.wait(d)?
     let begin = std.perf.now_ns()
     for index in 0..frames {
-        render_frame(d, mut solver, r, target, depth, ui, timer, index)?
+        let mark = if a.phases { 4 * frames + 3 * index } else { 0u32 }
+        render_frame(d, mut solver, r, target, depth, ui, timer, index, mark)?
     }
     bcompute_gpu.wait(d)?
     let wall = (std.perf.now_ns() - begin).to_f64() * 0.000001 / frames.to_f64()
     let rate = std.text.fmt_f64_fixed(1000.0 / wall, 2)
     std.sys.Stdio.write_out("$frames offscreen frames  4 steps/frame  wall ${format_time(wall)} ms/frame  $rate frames/s\n")?
-    if timer is .Some(c) { breakdown(d, c)? }
+    std.sys.Stdio.write_out("warmup ${a.warmup} frames excluded  preroll ${a.steps} steps excluded\n")?
+    if timer is .Some(c) {
+        breakdown(d, c, frames.to_u64(), a.phases)?
+    } else if a.wall_only {
+        std.sys.Stdio.write_out("GPU timestamps disabled\n")?
+    } else {
+        std.sys.Stdio.write_out("GPU timestamps unavailable\n")?
+    }
 }

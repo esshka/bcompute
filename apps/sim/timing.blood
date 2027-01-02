@@ -1,20 +1,23 @@
 namespace sim
 
 // Query resolution, mapping and reading happen outside of the wall timer.
-priv fn gpu_time(c: bcompute_gpu.Timestamps, d: bgpu.Device, prefix_batches: u32) -> Option<(f64, f64)>
+priv fn gpu_time(c: bcompute_gpu.Timestamps, d: bgpu.Device, prefix_batches: u32, mut samples: Vec<f64>) -> (f64, f64)
     needs { bgpu.Gpu, std.Log } fails { bgpu.Error } {
     let ticks = c.ticks(d)?
     let elapsed = 0.0f64
     let prefix = 0.0f64
+    let period = d.get_timestamp_period().to_f64()
     for i in 0..(ticks.len() / 2) {
         let start = ticks[2 * i]
         let end = ticks[2 * i + 1]
-        if end <= start { return .None }
+        if start == 0 || end <= start {
+            fail bgpu.Error { kind: .Unavailable, message: "invalid GPU timestamps at batch $i" }
+        }
+        samples.push((end - start).to_f64() * period * 0.000001)
         elapsed += (end - start).to_f64()
         if i + 1 == prefix_batches.to_u64() { prefix = elapsed }
     }
-    let period = d.get_timestamp_period().to_f64()
-    .Some((elapsed * period, prefix * period))
+    (elapsed * period, prefix * period)
 }
 
 priv fn timed_run(d: bgpu.Device, mut solver: mpm_gpu.Solver, a: Sim, timer: Option<bcompute_gpu.Timestamps>) -> f64
@@ -47,6 +50,7 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
     let timer = bcompute_gpu.Timestamps.create(d, mut scope, (a.steps + a.batch - 1) / a.batch)
     let wall: Vec<f64> = []
     let gpu: Vec<f64> = []
+    let samples: Vec<f64> = []
     // Separate full batches before the first scheduled rebin. During the
     // initial drop the three trajectories and memory access patterns are
     // still close. After impact the shape itself affects the cost.
@@ -61,13 +65,11 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
         let elapsed = timed_run(d, mut solver, a, timer)?
         wall.push(elapsed / a.steps.to_f64())
         if timer is .Some(c) {
-            let measured = gpu_time(c, d, batches)?
-            if measured is .Some(ns) {
-                gpu.push(ns.0 / a.steps.to_f64())
-                if prefix > 0 && prefix < a.steps {
-                    early.push(ns.1 / prefix.to_f64())
-                    late.push((ns.0 - ns.1) / (a.steps - prefix).to_f64())
-                }
+            let ns = gpu_time(c, d, batches, mut samples)?
+            gpu.push(ns.0 / a.steps.to_f64())
+            if prefix > 0 && prefix < a.steps {
+                early.push(ns.1 / prefix.to_f64())
+                late.push((ns.0 - ns.1) / (a.steps - prefix).to_f64())
             }
         }
     }
@@ -80,6 +82,7 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
         gpu.sort()
         let time = std.perf.stats.median_sorted(gpu)
         std.sys.Stdio.write_out("GPU median  ${ms(time)} ms/step  ${ms(4.0 * time)} ms/4 steps\n")?
+        std.sys.Stdio.write_out(bcompute_gpu.timing_summary("batch", mut samples))?
         if !early.is_empty() {
             early.sort()
             late.sort()
@@ -87,6 +90,8 @@ priv fn measure(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Partic
             let rest = ms(std.perf.stats.median_sorted(late))
             std.sys.Stdio.write_out("GPU median  first $prefix steps $first ms/step  remaining ${a.steps - prefix} steps $rest ms/step\n")?
         }
+    } else if a.wall_only {
+        std.sys.Stdio.write_out("GPU timestamps disabled\n")?
     } else {
         std.sys.Stdio.write_out("GPU timestamps unavailable\n")?
     }
@@ -98,25 +103,56 @@ priv fn time_phases(d: bgpu.Device, mut solver: mpm_gpu.Solver, initial: [mpm.Pa
     needs { bgpu.Gpu, std.Log, std.sys.Stdio } fails { bgpu.Error, mpm.Invalid, std.sys.IoError } {
     let scope = bgpu.Scope.new()
     defer scope.close(d)
-    let .Some(timer) = bcompute_gpu.Timestamps.create(d, mut scope, (3 * a.batch + 2) / 2) else { return }
+    let batches = (a.steps + a.batch - 1) / a.batch
+    let .Some(timer) = bcompute_gpu.Timestamps.for_marks(d, mut scope, 3 * a.steps + batches) else {
+        fail bgpu.Error { kind: .Unavailable, message: "cannot reserve phase timestamps" }
+    }
     solver.reset(initial)?
-    let sums = [0.0f64, 0.0, 0.0]
+    bcompute_gpu.wait(d)?
     let left = a.steps
+    let base = 0u32
+    let start = std.perf.now_ns()
     while left > 0 {
         let n = std.num.min(left, a.batch)
         let encoder = d.create_command_encoder()
         let pass = encoder.begin_compute_pass()
-        timer.mark(mut pass, 0)
+        timer.mark(mut pass, base)
         solver.record_phases(mut pass, n) { mut p, i, phase =>
             let k = match phase { .Rebin => 1u32, .Grid => 2u32, .Transfer => 3u32 }
-            timer.mark(mut p, 3 * i + k)
+            timer.mark(mut p, base + 3 * i + k)
         }
         pass.end(mut encoder)
         let _ = bcompute_gpu.submit(d, move encoder)?
-        let ticks = timer.ticks(d)?
-        for i in 0..(3 * n).to_u64() { sums[i % 3] += (ticks[i + 1] - ticks[i]).to_f64() }
+        base += 3 * n + 1
         left -= n
     }
-    let unit = d.get_timestamp_period().to_f64() / a.steps.to_f64()
-    std.sys.Stdio.write_out("phases  rebin ${ms(sums[0] * unit)}  grid ${ms(sums[1] * unit)}  transfer ${ms(sums[2] * unit)} ms/step\n")?
+    bcompute_gpu.wait(d)?
+    let elapsed = (std.perf.now_ns() - start).to_f64()
+    let ticks = timer.ticks(d)?
+    let unit = d.get_timestamp_period().to_f64() * 0.000001
+    let rebin: Vec<f64> = []
+    let grid: Vec<f64> = []
+    let transfer: Vec<f64> = []
+    let sums = [0.0f64, 0.0, 0.0]
+    for step in 0..a.steps {
+        // Each batch adds one start mark. Empty rebin phases may tie.
+        let i = (3 * step + step / a.batch).to_u64()
+        let a0 = ticks[i]
+        let b = ticks[i + 1]
+        let c = ticks[i + 2]
+        let e = ticks[i + 3]
+        if a0 == 0 || b < a0 || c < b || e < c || e == a0 {
+            fail bgpu.Error { kind: .Unavailable, message: "invalid phase timestamps at step $step" }
+        }
+        rebin.push((b - a0).to_f64() * unit)
+        grid.push((c - b).to_f64() * unit)
+        transfer.push((e - c).to_f64() * unit)
+        for j in 0..3 { sums[j] += (ticks[i + j + 1] - ticks[i + j]).to_f64() }
+    }
+    let scale = d.get_timestamp_period().to_f64() / a.steps.to_f64()
+    std.sys.Stdio.write_out("phases wall ${ms(elapsed / a.steps.to_f64())} ms/step\n")?
+    std.sys.Stdio.write_out("phases  rebin ${ms(sums[0] * scale)}  grid ${ms(sums[1] * scale)}  transfer ${ms(sums[2] * scale)} ms/step\n")?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("rebin", mut rebin))?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("grid", mut grid))?
+    std.sys.Stdio.write_out(bcompute_gpu.timing_summary("transfer", mut transfer))?
 }

@@ -31,6 +31,8 @@ pub struct Sim {
     pub lattice: bool
     @cli.Command(help: "Time rebinning, grid and transfer passes in one more run")
     pub phases: bool
+    @cli.Command(help: "Disable GPU timestamps for a wall time control run")
+    pub wall_only: bool
     @cli.Command(help: "Output path for the final binary PLY point cloud")
     pub dump: Option<str>
     @cli.Command(help: "Output path for the initial particles, for external benchmarks")
@@ -38,6 +40,7 @@ pub struct Sim {
 }
 
 priv fn options(a: Sim) -> mpm.Options fails { mpm.Invalid } {
+    if a.wall_only && a.phases { fail mpm.Invalid { message: "--wall-only excludes --phases" } }
     if a.steps < 1 || a.steps > 4096 { fail mpm.Invalid { message: "steps must be in 1..4096" } }
     if a.batch < 1 || a.batch > 256 { fail mpm.Invalid { message: "batch must be in 1..256" } }
     if a.repeat < 1 || a.repeat > 101 { fail mpm.Invalid { message: "repeat must be in 1..101" } }
@@ -71,10 +74,10 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
         fail bgpu.Error { kind: .Unavailable, message: "${a.mode} unavailable, use --mode fixed" }
     }
     let stamp = bgpu_types.Features.TIMESTAMP_QUERY
-    if available.contains(stamp) { features = features.union(stamp) }
+    if !a.wall_only && available.contains(stamp) { features = features.union(stamp) }
     if a.phases {
         let marks = bgpu_types.Features.TIMESTAMP_QUERY_INSIDE_PASSES
-        if !available.contains(marks) { fail bgpu.Error { kind: .Unavailable, message: "--phases needs timestamps inside passes" } }
+        if !available.contains(stamp) || !available.contains(marks) { fail bgpu.Error { kind: .Unavailable, message: "--phases needs timestamps inside passes" } }
         features = features.union(marks)
     }
     let device = adapter.request_device(required_features: features)?

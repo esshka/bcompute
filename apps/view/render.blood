@@ -117,7 +117,8 @@ priv fn select_draw(mut pass: bgpu.RenderPass, draw: Draw) {
 
 priv fn draw(r: Renderer, mut encoder: bgpu.CommandEncoder, target: bgpu.TextureView, depth: bgpu.TextureView,
              solver: mpm_gpu.Solver, controls: Option<Picker>,
-             timestamps: Option<bgpu.PassTimestampWrites> = .None) needs { bgpu.Gpu, std.Log } {
+             timestamps: Option<bgpu.PassTimestampWrites> = .None,
+             timer: Option<bcompute_gpu.Timestamps> = .None, mark: u32 = 0) needs { bgpu.Gpu, std.Log } {
     let clear = bgpu_types.Color { r: 0.004, g: 0.008, b: 0.018, a: 1.0 }
     let pass = encoder.begin_render_pass(
         timestamp_writes: timestamps,
@@ -127,6 +128,7 @@ priv fn draw(r: Renderer, mut encoder: bgpu.CommandEncoder, target: bgpu.Texture
     pass.set_vertex_buffer(0, r.quad)
     select_draw(mut pass, r.floor)
     pass.draw(0..4)
+    if timer is .Some(t) { t.render_mark(mut pass, mark) }
     let count = solver.plan().options().particles.to_u64()
     for layer in [Layer.Shadow, Layer.Beads] {
         let stage = if layer is .Shadow { r.shadow } else { r.beads }
@@ -145,6 +147,10 @@ priv fn draw(r: Renderer, mut encoder: bgpu.CommandEncoder, target: bgpu.Texture
             pass.set_vertex_buffer(0, r.quad)
             pass.set_vertex_buffer(1, buffer)
             pass.draw(0..4)
+        }
+        if timer is .Some(t) {
+            let offset = if layer is .Shadow { 1u32 } else { 2u32 }
+            t.render_mark(mut pass, mark + offset)
         }
     }
     if controls is .Some(ui) {
