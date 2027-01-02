@@ -13,12 +13,20 @@ priv fn decode_id(tag: f32) -> u64 { (-tag - 1.0).to_u64() }
 /// Undo record moves in a readback of two vec4 per particle. 'particles' has
 /// the IDs, 'data' is the buffer to sort, possibly the same one.
 pub fn Plan.restore_order(p: Plan, particles: [f32], data: [f32]) -> Vec<f32> fails { Invalid } {
-    if !p.moves_records() { return data.to_vec() }
+    p.readback_order(particles)?.restore(data)?
+}
+
+/// Validated destination of each live GPU record. Reuse for all buffers
+/// from the same state. An empty permutation denotes a plan without moves.
+pub struct ReadbackOrder { priv ids: Vec<u32> = [] }
+
+pub fn Plan.readback_order(p: Plan, particles: [f32]) -> ReadbackOrder fails { Invalid } {
+    if !p.moves_records() { return ReadbackOrder {} }
     let count = p.opt.particles.to_u64()
-    if particles.len() != 8 * count || data.len() != 8 * count {
+    if particles.len() != 8 * count {
         fail Invalid { message: "readback must have exactly 8 floats per live particle" }
     }
-    let sorted = Vec.filled(8 * count, 0.0f32)
+    let ids: Vec<u32> = Vec.with_capacity(count)
     let seen = Vec.filled(count, false)
     for i in 0..count {
         let tag = particles[8 * i + 7]
@@ -26,6 +34,19 @@ pub fn Plan.restore_order(p: Plan, particles: [f32], data: [f32]) -> Vec<f32> fa
         let id = decode_id(tag)
         if seen[id] { fail Invalid { message: "duplicate particle $id" } }
         seen[id] = true
+        ids.push(id.to_u32())
+    }
+    ReadbackOrder { ids }
+}
+
+pub fn ReadbackOrder.restore(order: ReadbackOrder, data: [f32]) -> Vec<f32> fails { Invalid } {
+    if order.ids.is_empty() { return data.to_vec() }
+    if data.len() != 8 * order.ids.len() {
+        fail Invalid { message: "readback must have exactly 8 floats per live particle" }
+    }
+    let sorted = Vec.filled(data.len(), 0.0f32)
+    for i in 0..order.ids.len() {
+        let id = order.ids[i].to_u64()
         for j in 0..8u64 { sorted[8 * id + j] = data[8 * i + j] }
     }
     sorted

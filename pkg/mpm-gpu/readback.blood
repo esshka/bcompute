@@ -1,0 +1,120 @@
+namespace mpm_gpu
+
+/// Owned CPU results in stable particle order. Water has no history.
+pub struct Snapshot {
+    pub particles: Vec<mpm.Particle>
+    pub history: Vec<mpm.PlasticState>
+}
+
+/// Cumulative snapshot traffic, excluding simulation and rendering.
+@derive(Copy) pub struct ReadbackStats {
+    pub copies: u64 = 0
+    pub bytes: u64 = 0
+    pub submissions: u64 = 0
+}
+
+priv struct Readback {
+    staging: Option<bgpu.Buffer> = .None
+    stats: ReadbackStats = ReadbackStats {}
+    particles: Vec<mpm.Particle> = []
+    history: Vec<mpm.PlasticState> = []
+    order: Option<mpm.ReadbackOrder> = .None
+}
+
+// The solver has at least one particle. Empty vectors therefore mean a
+// cache miss. Keep only staging storage and counters across mutations.
+priv fn invalidate(s: Solver) {
+    s.readback.with() { mut c =>
+        c.particles = []
+        c.history = []
+        c.order = .None
+    }
+}
+
+pub fn Solver.readback_stats(s: Solver) -> ReadbackStats {
+    s.readback.with() { mut c => c.stats }
+}
+
+priv fn floats(bytes: [u8]) -> Vec<f32> {
+    let data: Vec<f32> = Vec.with_capacity(bytes.len() / 4)
+    for i in 0..bytes.len() / 4 {
+        data.push(f32.from_bits(std.bytes.load_u32_le(bytes, 4 * i)))
+    }
+    data
+}
+
+priv fn fetch(s: Solver, mut c: Readback, particles: bool, history: bool)
+    needs { bgpu.Gpu, std.Log } fails { bgpu.Error, mpm.Invalid } {
+    let p = s.plan()
+    let opt = p.options()
+    let need_history = history && !(opt.material is .Water) && c.history.is_empty()
+    let need_particles = c.particles.is_empty() && (particles || (need_history && p.moves_records()))
+    if !need_particles && !need_history { return }
+
+    let count = opt.particles.to_u64()
+    let records = count * mpm.PARTICLE_BYTES
+    let plastic = count * mpm.HISTORY_BYTES
+    let offset = if need_particles { records } else { 0 }
+    let size = offset + (if need_history { plastic } else { 0 })
+    let d = s.device
+    if c.staging.is_none() {
+        let capacity = records + (if s.history.is_some() { plastic } else { 0 })
+        c.staging = .Some(d.create_buffer(label: "snapshot", size: capacity,
+            usage: bgpu_types.BufferUsages.MAP_READ | bgpu_types.BufferUsages.COPY_DST))
+    }
+    let .Some(dst) = c.staging else { fail mpm.Invalid { message: "missing staging buffer" } }
+    if need_history && s.history.is_none() { fail mpm.Invalid { message: "missing plastic history" } }
+    let encoder = d.create_command_encoder()
+    if need_particles { encoder.copy_buffer_to_buffer(s.particles, 0, dst, 0, .Some(records)) }
+    if need_history {
+        if s.history is .Some(src) { encoder.copy_buffer_to_buffer(src, 0, dst, offset, .Some(plastic)) }
+    }
+    let _ = bcompute_gpu.submit(d, move encoder)?
+    c.stats.submissions += 1
+    if need_particles { c.stats.copies += 1 }
+    if need_history { c.stats.copies += 1 }
+    c.stats.bytes += size
+    let bytes = d.read_buffer(dst, 0, .Some(size))?
+    if need_particles {
+        let data = floats(bytes[0..offset])
+        if p.moves_records() {
+            let order = p.readback_order(data)?
+            data = order.restore(data)?
+            c.order = .Some(move order)
+        }
+        c.particles = p.unpack(data)?
+    }
+    if need_history {
+        let data = floats(bytes[offset..size])
+        if c.order is .Some(order) { data = order.restore(data)? }
+        c.history = p.unpack_plastic(data)?
+    }
+}
+
+/// Submit all recorded passes before inspecting the solver. Repeated reads
+/// return independent CPU copies until record, reset or replay changes state.
+pub fn Solver.snapshot(s: Solver) -> Vec<mpm.Particle> needs { bgpu.Gpu, std.Log }
+    fails { bgpu.Error, mpm.Invalid } {
+    s.readback.with() { mut c =>
+        fetch(s, mut c, true, false)?
+        c.particles.clone()
+    }
+}
+
+/// Water returns an empty vector, even with a switchable solver.
+pub fn Solver.plastic_state(s: Solver) -> Vec<mpm.PlasticState> needs { bgpu.Gpu, std.Log }
+    fails { bgpu.Error, mpm.Invalid } {
+    s.readback.with() { mut c =>
+        fetch(s, mut c, false, true)?
+        c.history.clone()
+    }
+}
+
+/// Copy any missing buffers in one submission and wait once.
+pub fn Solver.snapshot_with_history(s: Solver) -> Snapshot needs { bgpu.Gpu, std.Log }
+    fails { bgpu.Error, mpm.Invalid } {
+    s.readback.with() { mut c =>
+        fetch(s, mut c, true, true)?
+        Snapshot { particles: c.particles.clone(), history: c.history.clone() }
+    }
+}

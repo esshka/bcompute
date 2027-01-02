@@ -25,6 +25,7 @@ pub linear struct Solver {
     priv bins: Option<Bins>
     priv samples: Option<bgpu.Buffer>
     priv until_rebin: u32
+    priv readback: std.sync.Mutex<Readback>
 }
 
 /// Set switchable to prepare all three programs and cache the initial
@@ -123,11 +124,13 @@ pub fn Solver.open_configured(d: bgpu.Device, plan: mpm.Plan, initial: [mpm.Part
     pass.end(mut encoder)
     let _ = bcompute_gpu.submit(d, move encoder)?
     Solver { device: d.share(), resources: move resources, programs, particles, momentum, velocity, original, history,
-             bins: move bins, samples: contact, until_rebin: std.num.max(opt.rebin_delay, opt.rebin) }
+             readback: std.sync.Mutex.new(Readback {}), bins: move bins, samples: contact, until_rebin: std.num.max(opt.rebin_delay, opt.rebin) }
 }
 
 pub fn Solver.close(move s: Solver) needs { bgpu.Gpu, std.Log } {
-    let Solver { device, resources, .. } = move s
+    let Solver { device, resources, readback, .. } = move s
+    let cache = std.sync.Mutex.into_inner(move readback)
+    if cache.staging is .Some(buffer) { device.drop(buffer) }
     resources.close(device)
     device.close()
 }
@@ -141,7 +144,7 @@ pub fn Solver.particle_buffer(s: Solver) -> bgpu.Buffer { s.particles }
 
 /// Borrow for a grid pass in record_with_grid. One vec4 per node, xyz
 /// velocity, w mass in particle units if keep_mass is set, otherwise zero.
-/// The caller must preserve w and keep velocity components within ±SPEED.
+/// The caller must preserve w and keep velocity components within В±SPEED.
 /// Leave nodes without mass alone. No particle reads them, and sparse plans
 /// do not zero them again on every step.
 pub fn Solver.velocity_buffer(s: Solver) -> bgpu.Buffer { s.velocity }
@@ -164,6 +167,7 @@ pub fn Solver.patch_field(s: Solver, field: mpm.Field, bricks: [mpm.FieldBrick])
 pub fn Solver.reset(mut s: Solver, initial: [mpm.Particle]) needs { bgpu.Gpu, std.Log }
     fails { mpm.Invalid, bgpu.Error } {
     let data = s.plan().pack(initial)?
+    invalidate(s)
     s.device.write_buffer(s.particles, 0, bgpu.bytes_of(data))
     restart(mut s, s.current, .None)?
 }
@@ -175,6 +179,7 @@ pub fn Solver.replay(mut s: Solver, material: mpm.Material) needs { bgpu.Gpu, st
     if s.original.is_none() { fail mpm.Invalid { message: "replay requires an initial GPU copy" } }
     for i in 0..s.programs.len() {
         if s.programs[i].plan.options().material == material {
+            invalidate(s)
             restart(mut s, i, s.original)?
             return
         }
@@ -214,6 +219,7 @@ pub fn Solver.record_with_grid(mut s: Solver, mut pass: bgpu.ComputePass, steps:
 /// Steps without regrouping still report an empty Rebin phase.
 pub fn Solver.record_phases(mut s: Solver, mut pass: bgpu.ComputePass, steps: u32,
                             after: (mut bgpu.ComputePass, u32, Phase) -> ()) {
+    if steps != 0 { invalidate(s) }
     let interval = s.plan().options().rebin
     let grid = s.programs[s.current].grid
     let step = s.programs[s.current].step
@@ -247,29 +253,4 @@ pub fn Solver.advance(mut s: Solver, steps: u32) needs { bgpu.Gpu, std.Log } fai
     s.record(mut pass, steps)
     pass.end(mut encoder)
     let _ = bcompute_gpu.submit(s.device, move encoder)?
-}
-
-/// Explicit synchronization for inspection or export only.
-pub fn Solver.snapshot(s: Solver) -> Vec<mpm.Particle> needs { bgpu.Gpu, std.Log }
-    fails { bgpu.Error, mpm.Invalid } {
-    let size = s.plan().options().particles.to_u64() * mpm.PARTICLE_BYTES
-    let data = bgpu.to_f32s(s.device.download_buffer(s.particles, 0, .Some(size))?)
-    s.plan().unpack(s.plan().restore_order(data, data)?)?
-}
-
-/// Synchronized inspection only, in stable particle order. Water has no
-/// plastic state, even when a switchable solver has a spare history buffer.
-pub fn Solver.plastic_state(s: Solver) -> Vec<mpm.PlasticState> needs { bgpu.Gpu, std.Log }
-    fails { bgpu.Error, mpm.Invalid } {
-    let p = s.plan()
-    if p.options().material is .Water { return [] }
-    let .Some(buffer) = s.history else { fail mpm.Invalid { message: "missing plastic history" } }
-    let size = p.options().particles.to_u64() * mpm.HISTORY_BYTES
-    let data = bgpu.to_f32s(s.device.download_buffer(buffer, 0, .Some(size))?)
-    if p.moves_records() {
-        let records = s.plan().options().particles.to_u64() * mpm.PARTICLE_BYTES
-        let particles = bgpu.to_f32s(s.device.download_buffer(s.particles, 0, .Some(records))?)
-        data = p.restore_order(particles, data)?
-    }
-    p.unpack_plastic(data)?
 }

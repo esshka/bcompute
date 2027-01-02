@@ -108,10 +108,10 @@ priv fn simulate(a: Sim) needs { bgpu.Gpu, std.Log, std.sys.Stdio, std.sys.Fs, s
     defer solver.close()
     measure(device, mut solver, scene, a)?
     if a.phases { time_phases(device, mut solver, scene, a)? }
-    let final_state = solver.snapshot()?
-    summary(scene, final_state)?
-    if !(opt.material is .Water) { plastic_summary(opt.material, solver.plastic_state()?)? }
-    if a.dump is .Some(path) { save_ply(path, final_state)? }
+    let final_state = solver.snapshot_with_history()?
+    summary(scene, final_state.particles)?
+    if !(opt.material is .Water) { plastic_summary(opt.material, final_state.history)? }
+    if a.dump is .Some(path) { save_ply(path, final_state.particles)? }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {

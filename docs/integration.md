@@ -72,7 +72,7 @@ pass.end(mut encoder)
 let _ = bcompute_gpu.submit(d, move encoder)?
 ```
 
-Commands run in submission order. `advance` creates and submits its own command buffer. Both `advance` and `record` leave state on the GPU. `snapshot()` explicitly waits for results. `reset(initial)` reuses pipelines, clears the grid, seeds the transfer and restarts the rebin schedule. Use the same device and ordered queue for all solver and buffer access. Release the buffers with `solver.close()`.
+Commands run in submission order. `advance` creates and submits its own command buffer. Both `advance` and `record` leave state on the GPU. Submit every recorded pass before inspecting the solver. A cache miss waits for the GPU. `reset(initial)` reuses pipelines, clears the grid, seeds the transfer and restarts the rebin schedule. Use the same device and ordered queue for all solver and buffer access. Release the buffers with `solver.close()`.
 
 ## Add a grid pass
 
@@ -102,14 +102,20 @@ defer solver.close()
 solver.advance(4)?
 solver.replay(.Snow)?
 solver.advance(4)?
-let history = solver.plastic_state()?
-assert history.len() == initial.len()
-solver.snapshot()?
+let state = solver.snapshot_with_history()?
+assert state.history.len() == initial.len()
+state.particles
 ```
 
 The `switchable` flag prepares all three pipeline sets and one GPU copy of the initial block. `replay(material)` restores that copy and runs `seed` to initialize history and the accumulator. Switch between submissions, keeping prior commands ahead of `replay` in the queue. Switching reuses buffers and shaders without uploading particles again. `solver.plan()` reflects the active material. `reset(initial)` leaves the original replay copy intact.
 
-`plastic_state()` waits for prior commands. It returns an empty vector for water and entries in `snapshot()` order for sand and snow. `flow` accumulates plastic flow and `log_plastic` stores the log volume ratio. For snow, `log_plastic.exp()` gives Jp. PLY export retains the seven original fields and omits history.
+Use `snapshot_with_history()` for export. It copies the missing live buffers in one submission and restores both with the same particle IDs. `snapshot()` reads particles alone. `plastic_state()` reads only history for unsorted solids. Sorted solids also need particles for their IDs, so either call order downloads each buffer at most once.
+
+Repeated reads return independent CPU copies. A nonzero advance or recording, a reset, or a replay invalidates the cache. A field patch affects the next simulation step and leaves the current snapshot valid. Treat `particle_buffer()` as read-only. Cache hits do not wait for unrelated queue work. Use `bcompute_gpu.wait(d)` for a queue barrier.
+
+`readback_stats()` counts submitted copies, payload bytes and submissions over the solver lifetime. A million sorted solids retain about 64 MB of decoded data and IDs until mutation, plus a reusable 64 MB staging buffer until close. The staging buffer is allocated on first inspection. Solvers that only render allocate neither buffer nor decoded data.
+
+`plastic_state()` returns an empty vector for water and entries in `snapshot()` order for sand and snow. `flow` accumulates plastic flow and `log_plastic` stores the log volume ratio. For snow, `log_plastic.exp()` gives Jp. PLY export retains the seven original fields and omits history.
 
 ## Layout and invariants
 
