@@ -1,0 +1,281 @@
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 0
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 0  waits 0  total 0.000 ms  max 0.000 ms  drain 32.102 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.17122 ms/step  0.68487 ms/4 steps  5840.52 M particles/s
+GPU median  0.16548 ms/step  0.66191 ms/4 steps
+GPU batch samples 14  median 2.581232 ms  p95 2.976128 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 0
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 0  waits 0  total 0.000 ms  max 0.000 ms  drain 19.645 ms
+7 offscreen frames  4 steps/frame  wall 2.873 ms/frame  348.01 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.655 ms  render 2.150 ms  latency 2.812 ms
+GPU compute samples 7  median 0.653920 ms  p95 0.667008 ms
+GPU render samples 7  median 2.096128 ms  p95 2.472960 ms
+GPU latency samples 7  median 2.755968 ms  p95 3.133088 ms
+GPU completion interval median 2.782 ms  p95 3.157 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 1
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 1  waits 12  total 32.877 ms  max 3.121 ms  drain 0.442 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.17932 ms/step  0.71729 ms/4 steps  5576.51 M particles/s
+GPU median  0.16467 ms/step  0.65867 ms/4 steps
+GPU batch samples 14  median 2.587728 ms  p95 2.975136 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 1
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 1  waits 6  total 16.996 ms  max 2.844 ms  drain 3.021 ms
+7 offscreen frames  4 steps/frame  wall 2.932 ms/frame  341.11 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.653 ms  render 2.125 ms  latency 2.784 ms
+GPU compute samples 7  median 0.654144 ms  p95 0.654464 ms
+GPU render samples 7  median 2.097152 ms  p95 2.292736 ms
+GPU latency samples 7  median 2.756576 ms  p95 2.953024 ms
+GPU completion interval median 2.908 ms  p95 3.073 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 2
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 2  waits 10  total 25.380 ms  max 2.578 ms  drain 5.492 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.16496 ms/step  0.65982 ms/4 steps  6062.23 M particles/s
+GPU median  0.16153 ms/step  0.64613 ms/4 steps
+GPU batch samples 14  median 2.582032 ms  p95 2.593376 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 2
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 5  total 13.585 ms  max 2.773 ms  drain 5.886 ms
+7 offscreen frames  4 steps/frame  wall 2.849 ms/frame  351.06 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.652 ms  render 2.150 ms  latency 2.808 ms
+GPU compute samples 7  median 0.652640 ms  p95 0.654400 ms
+GPU render samples 7  median 2.097152 ms  p95 2.467840 ms
+GPU latency samples 7  median 2.754784 ms  p95 3.127360 ms
+GPU completion interval median 2.776 ms  p95 3.151 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 4
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 4  waits 6  total 15.028 ms  max 2.554 ms  drain 16.506 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.16835 ms/step  0.67341 ms/4 steps  5939.88 M particles/s
+GPU median  0.16355 ms/step  0.65421 ms/4 steps
+GPU batch samples 14  median 2.581952 ms  p95 2.973856 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 4  waits 3  total 8.362 ms  max 3.065 ms  drain 11.818 ms
+7 offscreen frames  4 steps/frame  wall 2.980 ms/frame  335.56 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.657 ms  render 2.231 ms  latency 2.893 ms
+GPU compute samples 7  median 0.653440 ms  p95 0.664192 ms
+GPU render samples 7  median 2.098176 ms  p95 2.471840 ms
+GPU latency samples 7  median 2.765440 ms  p95 3.130496 ms
+GPU completion interval median 2.968 ms  p95 3.166 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 8
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 8  waits 0  total 0.000 ms  max 0.000 ms  drain 31.777 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.16904 ms/step  0.67616 ms/4 steps  5915.73 M particles/s
+GPU median  0.16446 ms/step  0.65785 ms/4 steps
+GPU batch samples 14  median 2.588176 ms  p95 2.963296 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 8
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 8  waits 0  total 0.000 ms  max 0.000 ms  drain 18.465 ms
+7 offscreen frames  4 steps/frame  wall 2.810 ms/frame  355.93 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.653 ms  render 2.096 ms  latency 2.755 ms
+GPU compute samples 7  median 0.652864 ms  p95 0.655072 ms
+GPU render samples 7  median 2.096128 ms  p95 2.098176 ms
+GPU latency samples 7  median 2.754720 ms  p95 2.756320 ms
+GPU completion interval median 2.778 ms  p95 2.814 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 97 --batch 16 --repeat 2 --in-flight 16
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 16  waits 0  total 0.000 ms  max 0.000 ms  drain 31.491 ms
+2 x 97 steps  batch 16  warmup 8
+wall median 0.16784 ms/step  0.67135 ms/4 steps  5958.10 M particles/s
+GPU median  0.16359 ms/step  0.65437 ms/4 steps
+GPU batch samples 14  median 2.581632 ms  p95 2.986656 ms
+mean y 92.2500 -> 91.0361  mean J 1.000046  J at limit 0  max |v| 5.6104
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 7 --in-flight 16
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 16  waits 0  total 0.000 ms  max 0.000 ms  drain 19.690 ms
+7 offscreen frames  4 steps/frame  wall 3.019 ms/frame  331.22 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.657 ms  render 2.236 ms  latency 2.898 ms
+GPU compute samples 7  median 0.653440 ms  p95 0.663776 ms
+GPU render samples 7  median 2.288608 ms  p95 2.470912 ms
+GPU latency samples 7  median 2.956160 ms  p95 3.139648 ms
+GPU completion interval median 3.070 ms  p95 3.166 ms  within 16.67 ms 6/6
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 2047 --batch 1
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  rebin 32 after 430  140 SDF bricks
+CPU in-flight 2  waits 2045  total 447.264 ms  max 0.729 ms  drain 0.497 ms
+1 x 2047 steps  batch 1  warmup 8
+wall median 0.23949 ms/step  0.95796 ms/4 steps  4175.55 M particles/s
+GPU median  0.20745 ms/step  0.82982 ms/4 steps
+GPU batch samples 2047  median 0.204256 ms  p95 0.229504 ms
+GPU median  first 430 steps 0.16609 ms/step  remaining 1617 steps 0.21845 ms/step
+mean y 92.2500 -> 27.0599  mean J 0.972545  J at limit 9036  max |v| 12.2068
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 2048 --batch 1
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  rebin 32 after 430  140 SDF bricks
+CPU in-flight 2  waits 2046  total 443.664 ms  max 0.760 ms  drain 0.459 ms
+1 x 2048 steps  batch 1  warmup 8
+wall median 0.23774 ms/step  0.95095 ms/4 steps  4206.33 M particles/s
+GPU median  0.20517 ms/step  0.82068 ms/4 steps
+GPU batch samples 2048  median 0.201168 ms  p95 0.228960 ms
+GPU median  first 430 steps 0.16139 ms/step  remaining 1618 steps 0.21681 ms/step
+mean y 92.2500 -> 27.0289  mean J 0.972234  J at limit 9007  max |v| 12.2141
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 2049 --batch 1
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  rebin 32 after 430  140 SDF bricks
+CPU in-flight 2  waits 2047  total 442.563 ms  max 0.700 ms  drain 0.499 ms
+1 x 2049 steps  batch 1  warmup 8
+wall median 0.23642 ms/step  0.94568 ms/4 steps  4229.76 M particles/s
+GPU median  0.20521 ms/step  0.82084 ms/4 steps
+GPU batch samples 2049  median 0.200896 ms  p95 0.228576 ms
+GPU median  first 430 steps 0.16087 ms/step  remaining 1619 steps 0.21699 ms/step
+mean y 92.2500 -> 26.9979  mean J 0.971920  J at limit 8978  max |v| 12.2009
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 4095 --batch 1 --repeat 2 --warmup 0
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  rebin 32 after 430  140 SDF bricks
+CPU in-flight 2  waits 8186  total 1824.195 ms  max 0.774 ms  drain 0.770 ms
+2 x 4095 steps  batch 1  warmup 0
+wall median 0.24737 ms/step  0.98947 ms/4 steps  4042.58 M particles/s
+GPU median  0.21507 ms/step  0.86028 ms/4 steps
+GPU batch samples 8190  median 0.208576 ms  p95 0.230848 ms
+GPU median  first 430 steps 0.16061 ms/step  remaining 3665 steps 0.22146 ms/step
+mean y 92.2500 -> 5.4870  mean J 0.771094  J at limit 2238  max |v| 13.3561
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 33 --batch 16 --repeat 2
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 2  waits 2  total 5.008 ms  max 2.549 ms  drain 5.171 ms
+2 x 33 steps  batch 16  warmup 8
+wall median 0.16236 ms/step  0.64944 ms/4 steps  6159.19 M particles/s
+GPU median  0.15280 ms/step  0.61121 ms/4 steps
+GPU batch samples 6  median 2.442752 ms  p95 2.445152 ms
+mean y 92.2500 -> 92.0171  mean J 1.000014  J at limit 0  max |v| 2.7221
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 1 --warmup 3 --steps 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 0  total 0.000 ms  max 0.000 ms  drain 2.668 ms
+1 offscreen frames  4 steps/frame  wall 2.746 ms/frame  364.18 frames/s
+warmup 3 frames excluded  preroll 4 steps excluded
+GPU mean compute 0.622 ms  render 1.966 ms  latency 2.593 ms
+GPU compute samples 1  median 0.621600 ms  p95 0.621600 ms
+GPU render samples 1  median 1.966080 ms  p95 1.966080 ms
+GPU latency samples 1  median 2.592800 ms  p95 2.592800 ms
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 1023 --warmup 3 --steps 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 1021  total 3053.101 ms  max 4.111 ms  drain 6.106 ms
+1023 offscreen frames  4 steps/frame  wall 3.077 ms/frame  325.04 frames/s
+warmup 3 frames excluded  preroll 4 steps excluded
+GPU mean compute 0.845 ms  render 2.186 ms  latency 3.037 ms
+GPU compute samples 1023  median 0.823328 ms  p95 1.176544 ms
+GPU render samples 1023  median 2.127872 ms  p95 2.469888 ms
+GPU latency samples 1023  median 3.028448 ms  p95 3.463296 ms
+GPU completion interval median 3.057 ms  p95 3.538 ms  within 16.67 ms 1022/1022
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 1024 --warmup 3 --steps 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 1022  total 3036.575 ms  max 4.110 ms  drain 6.262 ms
+1024 offscreen frames  4 steps/frame  wall 3.058 ms/frame  327.02 frames/s
+warmup 3 frames excluded  preroll 4 steps excluded
+GPU mean compute 0.843 ms  render 2.172 ms  latency 3.021 ms
+GPU compute samples 1024  median 0.821040 ms  p95 1.174720 ms
+GPU render samples 1024  median 2.128384 ms  p95 2.466816 ms
+GPU latency samples 1024  median 3.023424 ms  p95 3.412768 ms
+GPU completion interval median 3.050 ms  p95 3.491 ms  within 16.67 ms 1023/1023
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 1025 --warmup 3 --steps 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 1023  total 3045.691 ms  max 3.894 ms  drain 5.446 ms
+1025 offscreen frames  4 steps/frame  wall 3.063 ms/frame  326.43 frames/s
+warmup 3 frames excluded  preroll 4 steps excluded
+GPU mean compute 0.843 ms  render 2.176 ms  latency 3.024 ms
+GPU compute samples 1025  median 0.824224 ms  p95 1.164480 ms
+GPU render samples 1025  median 2.123776 ms  p95 2.482080 ms
+GPU latency samples 1025  median 3.023680 ms  p95 3.423168 ms
+GPU completion interval median 3.055 ms  p95 3.515 ms  within 16.67 ms 1024/1024
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 2048 --warmup 3 --steps 4
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 2046  total 6001.245 ms  max 4.393 ms  drain 5.839 ms
+2048 offscreen frames  4 steps/frame  wall 3.022 ms/frame  330.91 frames/s
+warmup 3 frames excluded  preroll 4 steps excluded
+GPU mean compute 0.869 ms  render 2.106 ms  latency 2.982 ms
+GPU compute samples 2048  median 0.801680 ms  p95 1.218080 ms
+GPU render samples 2048  median 2.014208 ms  p95 2.453504 ms
+GPU latency samples 2048  median 2.923744 ms  p95 3.507872 ms
+GPU completion interval median 2.964 ms  p95 3.598 ms  within 16.67 ms 2047/2047
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 4096 --batch 1 --phases
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  rebin 32 after 430  140 SDF bricks
+CPU in-flight 2  waits 4094  total 926.204 ms  max 0.647 ms  drain 0.433 ms
+1 x 4096 steps  batch 1  warmup 8
+wall median 0.24670 ms/step  0.98682 ms/4 steps  4053.44 M particles/s
+GPU median  0.21504 ms/step  0.86018 ms/4 steps
+GPU batch samples 4096  median 0.208032 ms  p95 0.231488 ms
+GPU median  first 430 steps 0.16153 ms/step  remaining 3666 steps 0.22132 ms/step
+phases CPU in-flight 2  waits 4094  total 934.424 ms  max 0.757 ms  drain 0.409 ms
+phases wall 0.25026 ms/step
+phases  rebin 0.00747  grid 0.02689  transfer 0.18682 ms/step
+GPU rebin samples 4096  median 0.001024 ms  p95 0.001024 ms
+GPU grid samples 4096  median 0.023552 ms  p95 0.028672 ms
+GPU transfer samples 4096  median 0.189440 ms  p95 0.208896 ms
+mean y 92.2500 -> 5.4853  mean J 0.771065  J at limit 2247  max |v| 13.3375
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 2048 --phases
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 2046  total 5990.212 ms  max 4.291 ms  drain 5.725 ms
+2048 offscreen frames  4 steps/frame  wall 3.023 ms/frame  330.77 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU mean compute 0.868 ms  render 2.108 ms  latency 2.984 ms
+GPU compute samples 2048  median 0.801824 ms  p95 1.227456 ms
+GPU render samples 2048  median 2.016256 ms  p95 2.431840 ms
+GPU latency samples 2048  median 2.931536 ms  p95 3.482688 ms
+GPU floor samples 2048  median 0.002976 ms  p95 0.003072 ms
+GPU shadow samples 2048  median 1.506304 ms  p95 1.913856 ms
+GPU particles samples 2048  median 0.503808 ms  p95 0.506880 ms
+GPU selector samples 2048  median 0.001024 ms  p95 0.001024 ms
+GPU completion interval median 2.970 ms  p95 3.618 ms  within 16.67 ms 2047/2047
+
+..\bin\sim.exe -n 1000000 --side 128 --material water --sphere --steps 17 --wall-only
+NVIDIA GeForce RTX 4080 SUPER  Backend.Vulkan  Material.Water
+Accumulation.Packed (i32 / 256.0)  1000000 particles  128^3 nodes  32 lanes  tile 4^3  140 SDF bricks
+CPU in-flight 2  waits 0  total 0.000 ms  max 0.000 ms  drain 2.650 ms
+1 x 17 steps  batch 32  warmup 8
+wall median 0.16375 ms/step  0.65499 ms/4 steps  6106.98 M particles/s
+GPU timestamps disabled
+mean y 92.2500 -> 92.1532  mean J 1.000011  J at limit 0  max |v| 2.0417
+
+..\bin\viewer.exe -n 1000000 --side 128 --material water --benchmark --frames 2 --wall-only
+NVIDIA GeForce RTX 4080 SUPER  Material.Water  1000000 particles  128^3  1280x960
+CPU in-flight 2  waits 0  total 0.000 ms  max 0.000 ms  drain 5.247 ms
+2 offscreen frames  4 steps/frame  wall 2.686 ms/frame  372.35 frames/s
+warmup 2 frames excluded  preroll 0 steps excluded
+GPU timestamps disabled

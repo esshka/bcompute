@@ -1,0 +1,1 @@
+pkg/bcompute-gpu/timestamps.blood:9:15: advice lint[large_copy_struct] (bcompute_gpu.Timestamps): `@derive(Copy)` struct `bcompute_gpu.Timestamps` is 120 bytes (limit 64 bytes) | fix: remove `Copy` from `@derive(...)` so values move instead of copying implicitly (parameters borrow by default), or allow `large_copy_struct` in blood-lint.json
